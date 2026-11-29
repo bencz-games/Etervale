@@ -59,7 +59,8 @@ internal sealed class HudCaptureProbe : Game
         ClassChange,
         QuestOk,
         RestartField,
-        RestartTown
+        RestartTown,
+        CostumeButton
     }
 
     // The help window's page a scenario opens, or the level guide's notice it offers.
@@ -132,7 +133,8 @@ internal sealed class HudCaptureProbe : Game
         ProbeQuest Quest = ProbeQuest.None, bool Dead = false, bool FieldOpen = true, ProbeCarry Carry = ProbeCarry.None,
         ProbeHelp Help = ProbeHelp.None, bool TrainingEnter = false, bool FifthTier = false, bool SecondPage = false, bool Clan = false, ProbePlates Plates = ProbePlates.None, bool ClanPage = false,
         bool Siege = false, int CastleButton = -1, bool CastleChief = true, bool Bellatra = false, int BellatraButton = -1,
-        ProbeBellatraResult BellatraResult = ProbeBellatraResult.None, ProbeBellatraShow BellatraShow = ProbeBellatraShow.None, ProbeSiegeEnd SiegeEnd = ProbeSiegeEnd.None, bool Portuguese = false);
+        ProbeBellatraResult BellatraResult = ProbeBellatraResult.None, ProbeBellatraShow BellatraShow = ProbeBellatraShow.None, ProbeSiegeEnd SiegeEnd = ProbeSiegeEnd.None, bool Portuguese = false,
+        bool CostumePage = false);
 
     private static readonly Scenario[] Scenarios =
     [
@@ -162,6 +164,7 @@ internal sealed class HudCaptureProbe : Game
         new("block-800", 800, 600, Block: true),
         new("inventory-800", 800, 600, Keys.I),
         new("inventory-item-hover-800", 800, 600, Keys.I, Hover.Item),
+        new("inventory-costume-800", 800, 600, Keys.I, Hover.CostumeButton, CostumePage: true),
         new("inventory-1600x1200-scale2", 1600, 1200, Keys.I),
         new("inventory-1920", 1920, 1080, Keys.I),
         new("status-800", 800, 600, Keys.C),
@@ -341,7 +344,8 @@ internal sealed class HudCaptureProbe : Game
                 {
                     Details = Detail(new ItemRoll(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, ResistanceBlock.Zero, 30, CharacterAttributes.Empty, 900, 0,
                         ItemSpecBonus.None))
-                }
+                },
+                new(Guid.NewGuid(), 7, "Hopy Costume", ItemKind.Costume, 1, -1, (int)EquipmentSlot.Costume, 2, 3, "CA547")
             }
         };
 
@@ -726,6 +730,7 @@ internal sealed class HudCaptureProbe : Game
             Hover.InventoryButton => layout.Bottom(HudBar.MenuButton(HudMenuButton.Inventory)).Center,
             Hover.MapToggle => layout.Bottom(HudBar.Toggle(HudToggle.Map)).Center,
             Hover.Item => HudInventoryLayout.Cell(origin, 3, 2, 3).Center,
+            Hover.CostumeButton => HudInventoryLayout.CostumeButton(origin).Center,
             Hover.SkillNode => HudSkillsPanel.ClassRow(origin, 0).Center,
             Hover.SkillBasic => HudSkillTreeLayout.BasicAttack(origin).Center,
             Hover.SettingsRow => HudSettingsPanel.Row(4).Center,
@@ -977,7 +982,11 @@ internal sealed class HudCaptureProbe : Game
 
         return scenario.LowHealth
             ? _owner with { Life = 1, Mana = 0, Stamina = 2 }
-            : _owner with { Life = _owner.MaxLife * scenario.HealthPercent / 100, Experience = (_owner.LevelStart + _owner.NextLevel) / 2 };
+            : _owner with
+            {
+                Life = _owner.MaxLife * scenario.HealthPercent / 100, Experience = (_owner.LevelStart + _owner.NextLevel) / 2,
+                CostumeShown = scenario.CostumePage
+            };
     }
 }
 

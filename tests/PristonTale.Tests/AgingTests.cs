@@ -174,6 +174,14 @@ internal static class AgingTests
         Assert.True(PristonTale.Simulation.Items.Usable.UsableItemCatalog.TryGet("BI137", out var master)
             && PristonTale.Simulation.Items.Usable.UsableItemEffects.Check(caster, master, 0) == PristonTale.Simulation.Items.Usable.ItemUseStatus.Used,
             "the shield-or-orb Aging Master refused a worn orb");
+
+        // The armour group's finishes a worn costume's when the armour is not maturing.
+        var gaia = new ItemInstance(Def("DA149")) { Maturity = new AgingMaturity(0, 1200, AgingStone.None) };
+        var dressed = Fighter();
+        Assert.True(dressed.Inventory.TryPlace(gaia, 0) && dressed.TryEquipFromInventory(0, EquipmentSlot.Costume), "the costume did not equip");
+        Assert.True(PristonTale.Simulation.Items.Usable.UsableItemCatalog.TryGet("BI138", out var armourMaster)
+            && PristonTale.Simulation.Items.Usable.UsableItemEffects.Check(dressed, armourMaster, 0) == PristonTale.Simulation.Items.Usable.ItemUseStatus.Used,
+            "the armour Aging Master refused a worn costume");
         return Task.CompletedTask;
     }
 

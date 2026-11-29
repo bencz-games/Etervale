@@ -150,10 +150,16 @@ public static class UsableItemEffects
         }
     }
 
-    // The aging an Aging Master finishes on the worn item: 0 weapon, 1 shield or orb, 2 armor or robe, 3 armlet, 4 gloves,
-    // 5 boots. Only an item whose aging is under way matures.
+    // The aging an Aging Master finishes on the worn item: 0 weapon, 1 shield or orb, 2 armor or robe (else the worn
+    // costume, which the armours' block ages too), 3 armlet, 4 gloves, 5 boots. Only an item whose aging is under way
+    // matures.
     private static ItemInstance AgingTarget(PlayerCharacter character, int group)
     {
+        if (group == 2 && !Maturing(character.GetEquipped(EquipmentSlot.Armor)) && Maturing(character.GetEquipped(EquipmentSlot.Costume)))
+        {
+            return character.GetEquipped(EquipmentSlot.Costume);
+        }
+
         var slot = group switch
         {
             0 => EquipmentSlot.Weapon,
@@ -164,12 +170,14 @@ public static class UsableItemEffects
             _ => EquipmentSlot.Boots
         };
         var item = character.GetEquipped(slot);
-        if (item?.Maturity is not { Goal: > 0 })
+        if (!Maturing(item))
         {
             return null;
         }
 
         return group == 1 && item.Definition.Kind is not (ItemKind.Shield or ItemKind.Orb) ? null : item;
     }
+
+    private static bool Maturing(ItemInstance item) => item?.Maturity is { Goal: > 0 };
 
 }

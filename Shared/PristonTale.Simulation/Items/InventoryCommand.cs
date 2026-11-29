@@ -28,7 +28,10 @@ public enum InventoryAction
     // Puts Count gold on the ground where the player stands, as Drop does an item; ItemId is unused.
     DropGold,
     // A special item left in the bag into the first free box of the special item box (PlayerCharacter.TryStoreQuestItem).
-    StoreQuestItem
+    StoreQuestItem,
+    // Shows the worn costume over the armour (Destination 1) or the armour (0) (PlayerCharacter.TryShowCostume); ItemId is
+    // unused.
+    ShowCostume
 }
 
 public sealed record InventoryCommand(Guid OperationId, long ExpectedRevision, InventoryAction Action,
@@ -49,7 +52,7 @@ public static class InventoryCommands
 {
     public static bool Apply(PlayerCharacter character, InventoryCommand command)
     {
-        var sideSwitch = command.Action is InventoryAction.SwitchBagPage or InventoryAction.SwitchWeaponSet;
+        var sideSwitch = command.Action is InventoryAction.SwitchBagPage or InventoryAction.SwitchWeaponSet or InventoryAction.ShowCostume;
         if (command.OperationId == Guid.Empty || command.ItemId == Guid.Empty && !sideSwitch || !Enum.IsDefined(command.Action)
             || command.ExpectedRevision != character.InventoryRevision)
         {
@@ -76,6 +79,7 @@ public static class InventoryCommands
             InventoryAction.BeltTake => character.TryTakeFromBelt(command.ItemId, command.Destination),
             InventoryAction.SwitchBagPage => character.TrySwitchBagPage(command.Destination, command.ItemId),
             InventoryAction.SwitchWeaponSet => Fitted(character, character.TrySwitchWeaponSet(command.Destination)),
+            InventoryAction.ShowCostume => command.Destination is 0 or 1 && character.TryShowCostume(command.Destination == 1),
             _ => false
         };
     }

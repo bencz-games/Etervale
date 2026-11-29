@@ -4,8 +4,8 @@ using PristonTale.Simulation.Characters;
 namespace PristonTale.Simulation.Items;
 
 // Equipment slot and kind of every wearable family by its three-character catalog prefix, or by its first two characters
-// when every family of that group is worn the same way (all body armours and robes are "DA"). Rings fit either ring slot
-// and two-handed weapons also hold the off hand.
+// when every family of that group is worn the same way (all body armours and robes are "DA"); costumes (Costumes) go to
+// the costume slot. Rings fit either ring slot and two-handed weapons also hold the off hand.
 public static class ItemEquipmentMetadata
 {
     private static readonly Dictionary<string, (ItemKind Kind, EquipmentSlot Slot)> Families = new(StringComparer.OrdinalIgnoreCase)
@@ -67,8 +67,18 @@ public static class ItemEquipmentMetadata
     {
         kind = default;
         slot = default;
-        if (catalogKey is null || catalogKey.Length < 3
-            || !FamilySpans.TryGetValue(catalogKey.AsSpan(0, 3), out var family) && !FamilySpans.TryGetValue(catalogKey.AsSpan(0, 2), out family))
+        if (catalogKey is null || catalogKey.Length < 3)
+        {
+            return false;
+        }
+
+        if (Costumes.Is(catalogKey))
+        {
+            (kind, slot) = (ItemKind.Costume, EquipmentSlot.Costume);
+            return true;
+        }
+
+        if (!FamilySpans.TryGetValue(catalogKey.AsSpan(0, 3), out var family) && !FamilySpans.TryGetValue(catalogKey.AsSpan(0, 2), out family))
         {
             return false;
         }
@@ -123,6 +133,7 @@ public static class ItemEquipmentMetadata
         ItemKind.Amulet => EquipmentSlot.Amulet,
         ItemKind.Ring => EquipmentSlot.RingLeft,
         ItemKind.Sheltom => EquipmentSlot.Sheltom,
+        ItemKind.Costume => EquipmentSlot.Costume,
         _ => null
     };
 }

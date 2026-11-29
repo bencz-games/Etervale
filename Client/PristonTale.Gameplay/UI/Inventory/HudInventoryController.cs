@@ -137,6 +137,10 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
     public bool QuestBoxShown { get; private set; }
     private (long Revision, int Count) _bagCount = (-1, 0);
 
+    // Whether the costume page covers the weapon, armour and off-hand slots with the costume slot: the server's
+    // PlayerCharacter.CostumeShown, which also shows the worn costume on the character.
+    public bool CostumePage => _state?.CostumeShown == true;
+
     // A right click on a carried usable item (premium, travel and effect items).
     public Action<OwnedItemView> UseRequested { get; set; }
 
@@ -170,6 +174,15 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
     }
 
     public void ToggleQuestBox() => QuestBoxShown = !QuestBoxShown;
+
+    public void ToggleCostumePage()
+    {
+        if (!_pendingOperation && _state is not null)
+        {
+            SendInventory(new InventoryCommand(Guid.NewGuid(), _state.InventoryRevision, InventoryAction.ShowCostume, Guid.Empty,
+                CostumePage ? 0 : 1, 0, default));
+        }
+    }
 
     public void CloseQuestBox() => QuestBoxShown = false;
 
@@ -251,7 +264,7 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
         }
 
         _hovered = visible && state is not null && _dragging == Guid.Empty
-            ? HudInventoryLayout.ItemAt(_origin, state.Items, layout.ToLogical(mouse.Position), QuestBoxShown)
+            ? HudInventoryLayout.ItemAt(_origin, state.Items, layout.ToLogical(mouse.Position), QuestBoxShown, CostumePage)
             : null;
         if (_hovered is not null && Hides(_hovered))
         {
@@ -288,9 +301,16 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
     // next click sets it down where HudInventoryPlacement says, or takes it out of the bag above the window.
     private void UpdateInventoryInput(KeyboardState keyboard, MouseState mouse, Point pointer, bool clicked)
     {
-        // The side buttons take their clicks with an item on the cursor too, which is never set down on them.
+        // The side buttons and the costume page's take their clicks with an item on the cursor too, which is never set down
+        // on them.
         if (clicked)
         {
+            if (HudInventoryLayout.CostumeButton(_origin).Contains(pointer))
+            {
+                ToggleCostumePage();
+                return;
+            }
+
             for (var side = 0; side < PlayerCharacter.Sides; side++)
             {
                 if (HudInventoryLayout.PageButton(_origin, side).Contains(pointer))
@@ -397,7 +417,7 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
             return;
         }
 
-        var placement = HudInventoryPlacement.Of(_origin, _state.Items, carried, pointer, HudInventoryPanel.Usable(carried, _state));
+        var placement = HudInventoryPlacement.Of(_origin, _state.Items, carried, pointer, HudInventoryPanel.Usable(carried, _state), CostumePage);
         if (placement.Belt >= 0 || carried.BeltBox >= 0)
         {
             SetDownPotion(carried, placement);

@@ -59,13 +59,14 @@ public static class EquipmentVisuals
         return $"image/sinimage/Items/DropItem/{prefix}{item.Mesh}.smd";
     }
 
-    public static CharacterVisualSet Apply(CharacterVisualSet defaults, string armor, string weapon, string offHand, bool village, uint jobMask)
+    // A worn costume with a body in the table draws it over the armour's. A costume or armour without one keeps the class
+    // body (the premium sets' wings are an effect, CostumeWings), so one unknown item cannot stop the frame that draws its
+    // wearer.
+    public static CharacterVisualSet Apply(CharacterVisualSet defaults, string armor, string weapon, string offHand, bool village, uint jobMask,
+        string costume = "")
     {
         string body = defaults.Body.InxExtensionPath;
-        // Premium costume bodies (CA) keep the class body; their wings are an effect (CostumeWings). An armour without a
-        // body in the table also keeps it, so one unknown item cannot stop the frame that draws its wearer.
-        if (!string.IsNullOrEmpty(armor) && !armor.StartsWith("CA", StringComparison.OrdinalIgnoreCase)
-            && EquipmentVisualTables.ArmorSlots.TryGetValue(armor, out var index))
+        if ((BodySlot(costume) ?? BodySlot(armor)) is { } index)
         {
             if ((uint)defaults.ArmorTableIndex >= (uint)EquipmentVisualTables.Armors.Length)
             {
@@ -89,6 +90,9 @@ public static class EquipmentVisuals
             JobMask = jobMask
         };
     }
+
+    private static int? BodySlot(string key) =>
+        !string.IsNullOrEmpty(key) && EquipmentVisualTables.ArmorSlots.TryGetValue(key, out var index) ? index : null;
 
     // True when the item is held in the left hand (bows); false for the right hand or an unknown key.
     public static bool HeldInLeftHand(string key) => Items.TryGetValue(key, out var item) && item.LeftHand;

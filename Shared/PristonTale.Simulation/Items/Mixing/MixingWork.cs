@@ -49,8 +49,9 @@ public static class MixingWork
         "OA140", "OA141", "OA142", "OA231", "OA232", "OA233", "OA234", "DB131", "DB132", "DB133", "DB134"
     };
 
+    // The premium costumes, worn but never armours, are not mixed.
     public static bool Mixable(string key, ItemKind kind, bool wearable, int upgradeLevel, bool maturing, int mixSheltom) =>
-        wearable && kind != ItemKind.Quest && !Refused.Contains(key) && upgradeLevel == 0 && !maturing && mixSheltom == 0;
+        wearable && kind != ItemKind.Quest && !Refused.Contains(key) && !Costumes.IsPremium(key) && upgradeLevel == 0 && !maturing && mixSheltom == 0;
 
     public static bool Mixable(ItemInstance item) =>
         Mixable(item.Definition.CatalogKey, item.Definition.Kind, item.Definition.EquipSlot.HasValue, item.UpgradeLevel, item.Maturity is not null,

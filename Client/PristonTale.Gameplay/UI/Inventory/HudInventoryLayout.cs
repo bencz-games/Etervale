@@ -27,22 +27,31 @@ public static class HudInventoryLayout
     public static Rectangle QuestBoxCell(Point origin, int box) =>
         Cell(origin, box / QuestItemBox.Columns * QuestBoxSpan * Columns + box % QuestItemBox.Columns * QuestBoxSpan, QuestBoxSpan, QuestBoxSpan);
 
-    // Whether the window shows an item: the special item box, open, takes the bag's place.
-    public static bool Shows(OwnedItemView item, bool questBoxShown) => item.InBag ? !questBoxShown : item.QuestBox < 0 || questBoxShown;
+    // Whether the window shows an item: the special item box, open, takes the bag's place, and the costume page's panel
+    // covers the weapon, armour and off-hand slots with the costume slot.
+    public static bool Shows(OwnedItemView item, bool questBoxShown, bool costumePage = false) =>
+        item.InBag ? !questBoxShown : item.Equipped ? ShowsSlot(item.Slot, costumePage) : item.QuestBox < 0 || questBoxShown;
 
-    // The owned item under the pointer: in the bag or the special item box (whichever shows), an equipment slot or a belt
-    // box.
-    public static OwnedItemView ItemAt(Point origin, IReadOnlyList<OwnedItemView> items, Point pointer, bool questBoxShown)
+    public static bool ShowsSlot(int slot, bool costumePage) => (EquipmentSlot)slot switch
+    {
+        EquipmentSlot.Costume => costumePage,
+        EquipmentSlot.Weapon or EquipmentSlot.OffHand or EquipmentSlot.Armor => !costumePage,
+        _ => true
+    };
+
+    // The owned item under the pointer: in the bag or the special item box (whichever shows), a shown equipment slot or a
+    // belt box.
+    public static OwnedItemView ItemAt(Point origin, IReadOnlyList<OwnedItemView> items, Point pointer, bool questBoxShown, bool costumePage = false)
     {
         for (var index = 0; index < items.Count; index++)
         {
-            if (Shows(items[index], questBoxShown) && Bounds(origin, items[index]).Contains(pointer))
+            if (Shows(items[index], questBoxShown, costumePage) && Bounds(origin, items[index]).Contains(pointer))
             {
                 return items[index];
             }
         }
 
-        return TwoHandedShadow(items) is { } weapon && Equipment(origin, (int)EquipmentSlot.OffHand).Contains(pointer) ? weapon : null;
+        return !costumePage && TwoHandedShadow(items) is { } weapon && Equipment(origin, (int)EquipmentSlot.OffHand).Contains(pointer) ? weapon : null;
     }
 
     // A worn two-handed weapon also fills the empty off-hand slot, as the original draws it in both hands; the pointer there
@@ -72,7 +81,7 @@ public static class HudInventoryLayout
         {
             EquipmentSlot.Weapon => Edges(574 + 1, 433 + 1, 640, 544),
             EquipmentSlot.OffHand => Edges(722 + 1, 433 + 1, 788, 544),
-            EquipmentSlot.Armor => Edges(648 + 1, 433 + 1, 714, 544),
+            EquipmentSlot.Armor or EquipmentSlot.Costume => Edges(648 + 1, 433 + 1, 714, 544),
             EquipmentSlot.Amulet => Edges(304 + 1, 438 + 1, 326, 460),
             EquipmentSlot.RingRight => Edges(356 + 1, 438 + 1, 378, 460),
             EquipmentSlot.RingLeft => Edges(330 + 1, 438 + 1, 352, 460),
@@ -107,7 +116,7 @@ public static class HudInventoryLayout
     // CoverLarge 66x110, CoverMiddle 44x44 and CoverSmall 22x22 are drawn from the slot's top-left behind equipped items.
     public static string Cover(int slot) => (EquipmentSlot)slot switch
     {
-        EquipmentSlot.Weapon or EquipmentSlot.OffHand or EquipmentSlot.Armor => Rendering.HudArt.CoverLarge,
+        EquipmentSlot.Weapon or EquipmentSlot.OffHand or EquipmentSlot.Armor or EquipmentSlot.Costume => Rendering.HudArt.CoverLarge,
         EquipmentSlot.Bracelet or EquipmentSlot.Gloves or EquipmentSlot.Boots => Rendering.HudArt.CoverMiddle,
         _ => Rendering.HudArt.CoverSmall
     };
@@ -117,6 +126,10 @@ public static class HudInventoryLayout
     // a third button of its own.
     public static Rectangle PageButton(Point origin, int page) => new(origin.X + 26 + 22 * page, origin.Y + 572, 22, 19);
     public static Rectangle PairButton(Point origin, int pair) => new(origin.X + 524 + 22 * pair, origin.Y + 525, 19, 19);
+
+    // That third button shows and hides the costume page; its panel (HudArt.CostumePanel) lies over the three large boxes.
+    public static Rectangle CostumeButton(Point origin) => PairButton(origin, -1);
+    public static Point CostumePanel(Point origin) => new(origin.X + 572, origin.Y + 431);
 
     public static Rectangle Close(Point origin) => new(origin.X + 266, origin.Y + 572, 22, 19);
 

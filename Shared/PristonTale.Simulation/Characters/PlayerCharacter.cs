@@ -860,7 +860,7 @@ public sealed partial class PlayerCharacter
         QuestBox.CopyFrom(candidate.QuestBox);
         HiddenBag = candidate.HiddenBag;
         (_storedWeapon, _storedOffHand) = (candidate._storedWeapon, candidate._storedOffHand);
-        (BagPage, WeaponSet) = (candidate.BagPage, candidate.WeaponSet);
+        (BagPage, WeaponSet, CostumeShown) = (candidate.BagPage, candidate.WeaponSet, candidate.CostumeShown);
         Held = candidate.Held;
 
         RestoreInventoryHistory(candidate.InventoryRevision, candidate.InventoryOperations);

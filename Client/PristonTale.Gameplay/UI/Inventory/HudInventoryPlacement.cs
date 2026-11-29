@@ -14,7 +14,8 @@ public static class HudInventoryPlacement
     // and the bottom bar start below it).
     private const int OutsideLine = 420;
 
-    public static HudPlacement Of(Point origin, IReadOnlyList<OwnedItemView> items, OwnedItemView carried, Point pointer, bool usable)
+    public static HudPlacement Of(Point origin, IReadOnlyList<OwnedItemView> items, OwnedItemView carried, Point pointer, bool usable,
+        bool costumePage = false)
     {
         var frame = HudGridPlacement.Frame(carried, pointer);
         var half = HudGridPlacement.HalfCell;
@@ -22,7 +23,7 @@ public static class HudInventoryPlacement
         for (var slot = 0; slot < EquipmentSlots.Count; slot++)
         {
             var bounds = HudInventoryLayout.Equipment(origin, slot);
-            if (inner.Intersects(bounds))
+            if (HudInventoryLayout.ShowsSlot(slot, costumePage) && inner.Intersects(bounds))
             {
                 return Equipment(items, carried, (EquipmentSlot)slot, bounds, usable);
             }

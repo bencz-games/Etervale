@@ -177,7 +177,8 @@ a transaction candidate) is the only writer.
    item set whose pieces are worn (each ring counts; `ItemCatalog` attaches the `ItemSetDefinition` to its items) adds
    its bonus once: added life, absorb, block and the three regenerations;
    magic mastery (the copy's, `ItemInstance.MagicMastery`) and belt capacity (`PotionSpace`) are set by the last item
-   that has one. A copy whose `SpecJob`
+   that has one. The costume slot comes last: a worn costume (see [Items](#items)) adds over the armour like any
+   piece. A copy whose `SpecJob`
    includes the class bit also adds its `ItemSpecBonus`: absorb (cut the same way), defence, speed, block, attack
    speed, critical, range, magic mastery, `Level / divisor` life, mana, attack rating and maximum damage, and half of
    its life, mana and stamina regeneration. `AbsorbItems` counts the copies (and specializations) with an absorb of
@@ -451,7 +452,15 @@ totals.
   (`TryPutDownHeld`: onto free cells of the page shown, all of it onto a stack of its kind, or over exactly one item,
   which is held instead) or by `Drop` (`TakeHeld`). Owner views give it the slot `OwnedItemView.HeldSlot`
   (`OwnedItemView.Held`).
-- `EquipmentSlot` has no helmet and keeps `Sheltom` separate (the persisted equipment order).
+- `EquipmentSlot` has no helmet and keeps `Sheltom` separate (the persisted equipment order); `Costume` follows it.
+- Costumes (`Costumes`): the DA1/DA2 ordinals 31 to 65 (party, Idas, Taless, Gaia and Iris, beach, wedding, Chinese,
+  kimono, Korean and Santa outfits) and every premium costume (`CA`) are kind `Costume` and go to the costume slot,
+  never the armour's (`ItemEquipmentMetadata`): worn over the armour, their roll adds to it. CA1, CA5 and DA1 are
+  armours for the fighters, CA2, CA6 and DA2 robes for the casters (`ItemClassRestrictions`), and a costume asks the
+  gender of its ordinal (`Costumes.ForWomen`; the DA ordinals to 55 are the original's). Premium costumes are not mixed.
+  A costume saved in the armour slot, from before the costume slot, is worn in it at restore
+  (`CharacterStateCodec.SavedSlot`). `CostumeShown` (`InventoryAction.ShowCostume`, saved with the equipment) shows the
+  worn costume's body over the armour's; worn, the costume adds its roll either way.
 
 ## Commands, revisions and transactions
 

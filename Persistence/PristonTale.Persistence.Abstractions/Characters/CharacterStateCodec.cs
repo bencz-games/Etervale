@@ -31,8 +31,10 @@ public sealed record SavedItem(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Link = null);
 
 // ActiveSide: the bag page shown (inventory) or the weapon pair held (equipment); Hidden items are on the other side.
+// CostumeShown (equipment): the worn costume shows over the armour.
 public sealed record SavedItems(int Version, SavedItem[] Items, long Revision = 0, AppliedInventoryOperation[]? Operations = null,
-    AppliedServiceOperation[]? ServiceOperations = null, int ActiveSide = 0, Simulation.PersonalShops.AppliedShopPurchase[]? ShopPurchases = null);
+    AppliedServiceOperation[]? ServiceOperations = null, int ActiveSide = 0, Simulation.PersonalShops.AppliedShopPurchase[]? ShopPurchases = null,
+    bool CostumeShown = false);
 public sealed record SavedSkill(uint Code, int Rank, int Uses = 0);
 public sealed record SavedSkills(int Version, int Points, int ElitePoints, SavedSkill[] Skills,
     long Revision = 0, AppliedProgressionOperation[]? Operations = null);
@@ -71,6 +73,7 @@ public static class CharacterStateCodec
             }
         }
 
+        var costumeShown = equipment.CostumeShown;
         foreach (var saved in equipment.Items)
         {
             var item = RestoreItem(saved, catalog, identities);
@@ -89,13 +92,17 @@ public static class CharacterStateCodec
                 continue;
             }
 
-            if (character.GetEquipped(saved.Slot.Value) is not null || !character.CanHold(saved.Slot.Value, item))
+            var slot = SavedSlot(saved.Slot.Value, item.Definition);
+            costumeShown |= slot != saved.Slot.Value;
+            if (character.GetEquipped(slot) is not null || !character.CanHold(slot, item))
             {
                 throw new InvalidDataException("Invalid saved equipment.");
             }
 
-            character.Equip(saved.Slot.Value, item);
+            character.Equip(slot, item);
         }
+
+        character.RestoreCostumeShown(costumeShown);
 
         foreach (var saved in inventory.Items.Where(static saved => saved.QuestBox is not null))
         {
@@ -133,6 +140,11 @@ public static class CharacterStateCodec
         character.RestoreProgressionHistory(skills.Revision, skills.Operations ?? []);
     }
 
+    // A costume saved before the costume slot existed was worn in the armour slot; it goes back on in the costume slot,
+    // shown as it was.
+    public static EquipmentSlot SavedSlot(EquipmentSlot saved, ItemDefinition definition) =>
+        saved == EquipmentSlot.Armor && definition.EquipSlot == EquipmentSlot.Costume ? EquipmentSlot.Costume : saved;
+
     public static SavedItems CaptureInventory(PlayerCharacter character)
     {
         var items = new List<SavedItem>();
@@ -167,7 +179,7 @@ public static class CharacterStateCodec
             items.Add(CaptureItem(offHand, -1, EquipmentSlot.OffHand) with { Hidden = true });
         }
 
-        return new SavedItems(1, items.ToArray(), ActiveSide: character.WeaponSet);
+        return new SavedItems(1, items.ToArray(), ActiveSide: character.WeaponSet, CostumeShown: character.CostumeShown);
     }
 
     public static SavedItems ReadEquipment(JsonText equipment)

@@ -23,7 +23,8 @@ public enum JobBitCode : uint
     Shaman = 0x00100000
 }
 
-// Persisted equipment slot order of the classic save layout: no helmet slot, and Sheltom kept separate.
+// Persisted equipment slot order of the classic save layout: no helmet slot, and Sheltom kept separate. The costume slot
+// (Costumes) follows it.
 public enum EquipmentSlot
 {
     Weapon,
@@ -35,10 +36,11 @@ public enum EquipmentSlot
     Amulet,
     RingLeft,
     RingRight,
-    Sheltom
+    Sheltom,
+    Costume
 }
 
 public static class EquipmentSlots
 {
-    public const int Count = (int)EquipmentSlot.Sheltom + 1;
+    public const int Count = (int)EquipmentSlot.Costume + 1;
 }

@@ -1235,7 +1235,8 @@ public static class EquipmentVisualTables
         ("OS117", -1, "os117", false, "Bip in01"),
     ];
 
-    // The body slot each armour and robe wears: its catalog ordinal, the ordinals from 26 sixteen slots further.
+    // The body slot each armour, robe and costume wears: its catalog ordinal, the ordinals from 26 sixteen slots further;
+    // the costumes after the original's table (75 on) wear the wedding, Chinese, kimono and Korean families and Hopy's.
     public static readonly Dictionary<string, int> ArmorSlots = new(StringComparer.OrdinalIgnoreCase)
     {
         ["DA101"] = 1,
@@ -1295,6 +1296,14 @@ public static class EquipmentVisualTables
         ["DA152"] = 68,
         ["DA154"] = 70,
         ["DA155"] = 71,
+        ["DA156"] = 75,
+        ["DA157"] = 75,
+        ["DA158"] = 76,
+        ["DA159"] = 76,
+        ["DA160"] = 77,
+        ["DA161"] = 77,
+        ["DA164"] = 78,
+        ["DA165"] = 78,
         ["DA201"] = 1,
         ["DA202"] = 2,
         ["DA203"] = 3,
@@ -1352,6 +1361,18 @@ public static class EquipmentVisualTables
         ["DA252"] = 68,
         ["DA254"] = 70,
         ["DA255"] = 71,
+        ["DA256"] = 75,
+        ["DA257"] = 75,
+        ["DA258"] = 76,
+        ["DA259"] = 76,
+        ["DA260"] = 77,
+        ["DA261"] = 77,
+        ["DA264"] = 78,
+        ["DA265"] = 78,
+        ["CA547"] = 79,
+        ["CA548"] = 79,
+        ["CA647"] = 79,
+        ["CA648"] = 79,
     };
 
     // The bodies by class row (CharacterVisualSet.ArmorTableIndex) and body slot: A, B, C, D, mA, mB, mC, mD, E, mE, f.
@@ -1368,6 +1389,7 @@ public static class EquipmentVisualTables
             "Ca003.inx", "Ca003.inx", "Ca003.inx", "Ca004.inx", "Ca004.inx", "Ca004.inx", "Ca004.inx", "Ca005.inx",
             "Ca006.inx", "Ca007.inx", "Ca008.inx", "Ca009.inx", "Ca010.inx", "Ca011.inx", "Ca012.inx", "Ca012.inx",
             "A030.inx", "A031.inx", "A032.inx",
+            "Ca013.inx", "Ca014.inx", "Ca015.inx", "Ca029.inx", "Ca040.inx",
         ],
         [
             "B001.inx", "B001.inx", "B002.inx", "B003.inx", "B004.inx", "B005.inx", "B006.inx", "B007.inx",
@@ -1380,6 +1402,7 @@ public static class EquipmentVisualTables
             "Cb003.inx", "Cb003.inx", "Cb003.inx", "Cb004.inx", "Cb004.inx", "Cb004.inx", "Cb004.inx", "Cb005.inx",
             "Cb006.inx", "Cb007.inx", "Cb008.inx", "Cb009.inx", "Cb010.inx", "Cb011.inx", "Cb012.inx", "Cb012.inx",
             "B030.inx", "B031.inx", "B032.inx",
+            "Cb013.inx", "Cb014.inx", "Cb015.inx", "Cb029.inx", "Cb040.inx",
         ],
         [
             "C001.inx", "C001.inx", "C002.inx", "C003.inx", "C004.inx", "C005.inx", "C006.inx", "C007.inx",
@@ -1392,6 +1415,7 @@ public static class EquipmentVisualTables
             "Cc003.inx", "Cc003.inx", "Cc003.inx", "Cc004.inx", "Cc004.inx", "Cc004.inx", "Cc004.inx", "Cc005.inx",
             "Cc006.inx", "Cc007.inx", "Cc008.inx", "Cc009.inx", "Cc010.inx", "Cc011.inx", "Cc012.inx", "Cc012.inx",
             "C030.inx", "C031.inx", "C032.inx",
+            "Cc013.inx", "Cc014.inx", "Cc015.inx", "Cc029.inx", "Cc040.inx",
         ],
         [
             "D001.inx", "D001.inx", "D002.inx", "D003.inx", "D004.inx", "D005.inx", "D006.inx", "D007.inx",
@@ -1404,6 +1428,7 @@ public static class EquipmentVisualTables
             "Cd003.inx", "Cd003.inx", "Cd003.inx", "Cd004.inx", "Cd004.inx", "Cd004.inx", "Cd004.inx", "Cd005.inx",
             "Cd006.inx", "Cd007.inx", "Cd008.inx", "Cd009.inx", "Cd010.inx", "Cd011.inx", "Cd012.inx", "Cd012.inx",
             "D030.inx", "D031.inx", "D032.inx",
+            "Cd013.inx", "Cd014.inx", "Cd015.inx", "Cd029.inx", "Cd040.inx",
         ],
         [
             "mA001.inx", "mA001.inx", "mA002.inx", "mA003.inx", "mA004.inx", "mA005.inx", "mA006.inx", "mA007.inx",
@@ -1416,6 +1441,7 @@ public static class EquipmentVisualTables
             "Cma003.inx", "Cma003.inx", "Cma003.inx", "Cma004.inx", "Cma004.inx", "Cma004.inx", "Cma004.inx", "Cma005.inx",
             "Cma006.inx", "Cma007.inx", "Cma008.inx", "Cma009.inx", "Cma010.inx", "Cma011.inx", "Cma012.inx", "Cma012.inx",
             "mA030.inx", "mA031.inx", "mA032.inx",
+            "Cma013.inx", "Cma014.inx", "Cma015.inx", "Cma029.inx", "Cma040.inx",
         ],
         [
             "mB001.inx", "mB001.inx", "mB002.inx", "mB003.inx", "mB004.inx", "mB005.inx", "mB006.inx", "mB007.inx",
@@ -1428,6 +1454,7 @@ public static class EquipmentVisualTables
             "Cmb003.inx", "Cmb003.inx", "Cmb003.inx", "Cmb004.inx", "Cmb004.inx", "Cmb004.inx", "Cmb004.inx", "Cmb005.inx",
             "Cmb006.inx", "Cmb007.inx", "Cmb008.inx", "Cmb009.inx", "Cmb010.inx", "Cmb011.inx", "Cmb012.inx", "Cmb012.inx",
             "mB030.inx", "mB031.inx", "mB032.inx",
+            "Cmb013.inx", "Cmb014.inx", "Cmb015.inx", "Cmb029.inx", "Cmb040.inx",
         ],
         [
             "mC001.inx", "mC001.inx", "mC002.inx", "mC003.inx", "mC004.inx", "mC005.inx", "mC006.inx", "mC007.inx",
@@ -1440,6 +1467,7 @@ public static class EquipmentVisualTables
             "Cmc003.inx", "Cmc003.inx", "Cmc003.inx", "Cmc004.inx", "Cmc004.inx", "Cmc004.inx", "Cmc004.inx", "Cmc005.inx",
             "Cmc006.inx", "Cmc007.inx", "Cmc008.inx", "Cmc009.inx", "Cmc010.inx", "Cmc011.inx", "Cmc012.inx", "Cmc012.inx",
             "mC030.inx", "mC031.inx", "mC032.inx",
+            "Cmc013.inx", "Cmc014.inx", "Cmc015.inx", "Cmc029.inx", "Cmc040.inx",
         ],
         [
             "mD001.inx", "mD001.inx", "mD002.inx", "mD003.inx", "mD004.inx", "mD005.inx", "mD006.inx", "mD007.inx",
@@ -1452,6 +1480,7 @@ public static class EquipmentVisualTables
             "Cmd003.inx", "Cmd003.inx", "Cmd003.inx", "Cmd004.inx", "Cmd004.inx", "Cmd004.inx", "Cmd004.inx", "Cmd005.inx",
             "Cmd006.inx", "Cmd007.inx", "Cmd008.inx", "Cmd009.inx", "Cmd010.inx", "Cmd011.inx", "Cmd012.inx", "Cmd012.inx",
             "mD030.inx", "mD031.inx", "mD032.inx",
+            "Cmd013.inx", "Cmd014.inx", "Cmd015.inx", "Cmd029.inx", "Cmd040.inx",
         ],
         [
             "E001.inx", "E001.inx", "E002.inx", "E003.inx", "E004.inx", "E005.inx", "E006.inx", "E007.inx",
@@ -1464,6 +1493,7 @@ public static class EquipmentVisualTables
             "Ce003.inx", "Ce003.inx", "Ce003.inx", "Ce004.inx", "Ce004.inx", "Ce004.inx", "Ce004.inx", "Ce005.inx",
             "Ce006.inx", "Ce007.inx", "Ce008.inx", "Ce009.inx", "Ce010.inx", "Ce011.inx", "Ce012.inx", "Ce012.inx",
             "E030.inx", "E031.inx", "E032.inx",
+            "Ce013.inx", "Ce014.inx", "Ce015.inx", "Ce029.inx", "Ce040.inx",
         ],
         [
             "mE001.inx", "mE001.inx", "mE002.inx", "mE003.inx", "mE004.inx", "mE005.inx", "mE006.inx", "mE007.inx",
@@ -1476,6 +1506,7 @@ public static class EquipmentVisualTables
             "Cme003.inx", "Cme003.inx", "Cme003.inx", "Cme004.inx", "Cme004.inx", "Cme004.inx", "Cme004.inx", "Cme005.inx",
             "Cme006.inx", "Cme007.inx", "Cme008.inx", "Cme009.inx", "Cme010.inx", "Cme011.inx", "Cme012.inx", "Cme012.inx",
             "mE030.inx", "mE031.inx", "mE032.inx",
+            "Cme013.inx", "Cme014.inx", "Cme015.inx", "Cme029.inx", "Cme040.inx",
         ],
         [
             "f001.inx", "f001.inx", "f002.inx", "f003.inx", "f004.inx", "f005.inx", "f006.inx", "f007.inx",
@@ -1488,6 +1519,7 @@ public static class EquipmentVisualTables
             "Cf003.inx", "Cf003.inx", "Cf003.inx", "Cf004.inx", "Cf004.inx", "Cf004.inx", "Cf004.inx", "Cf005.inx",
             "Cf006.inx", "f001.inx", "Cf008.inx", "f001.inx", "Cf010.inx", "Cf011.inx", "Cf012.inx", "Cf012.inx",
             "f030.inx", "f031.inx", "f032.inx",
+            "Cf013.inx", "Cf014.inx", "Cf015.inx", "Cf029.inx", "Cf040.inx",
         ],
     ];
 }

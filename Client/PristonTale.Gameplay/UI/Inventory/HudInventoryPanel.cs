@@ -77,11 +77,18 @@ public sealed class HudInventoryPanel
             DrawPuzzleBoard(painter, origin);
         }
 
+        var costumePage = controller.CostumePage;
+        if (costumePage)
+        {
+            var panel = HudInventoryLayout.CostumePanel(origin);
+            painter.Sprite(HudArt.CostumePanel, panel.X, panel.Y);
+        }
+
         var items = state.Items;
         for (var index = 0; index < items.Count; index++)
         {
             var item = items[index];
-            if (!HudInventoryLayout.Shows(item, boxShown))
+            if (!HudInventoryLayout.Shows(item, boxShown, costumePage))
             {
                 continue;
             }
@@ -99,7 +106,7 @@ public sealed class HudInventoryPanel
             }
         }
 
-        var shadow = HudInventoryLayout.TwoHandedShadow(items);
+        var shadow = costumePage ? null : HudInventoryLayout.TwoHandedShadow(items);
         var offHand = HudInventoryLayout.Equipment(origin, (int)EquipmentSlot.OffHand);
         if (shadow is not null)
         {
@@ -128,7 +135,7 @@ public sealed class HudInventoryPanel
         {
             var placement = dragged is null
                 ? HudInventoryPlacement.OfStored(origin, state.Items, carried, pointer)
-                : HudInventoryPlacement.Of(origin, state.Items, carried, pointer, Usable(carried, state));
+                : HudInventoryPlacement.Of(origin, state.Items, carried, pointer, Usable(carried, state), costumePage);
             if (placement.Belt >= 0)
             {
                 _beltPlacement = (placement.Highlight, HudPlacementColors.Of(placement.Kind));
@@ -144,7 +151,7 @@ public sealed class HudInventoryPanel
             var item = items[index];
             // The carried item is on the cursor only: its place stays empty until it is set down, as in the original, and
             // a thrown or picked up item's until the owner state shows where it went.
-            if (item.BeltBox >= 0 || !HudInventoryLayout.Shows(item, boxShown) || controller.Hides(item))
+            if (item.BeltBox >= 0 || !HudInventoryLayout.Shows(item, boxShown, costumePage) || controller.Hides(item))
             {
                 continue;
             }
@@ -157,7 +164,7 @@ public sealed class HudInventoryPanel
             }
         }
 
-        DrawButtons(painter, origin, state, boxShown, pointer, interactive);
+        DrawButtons(painter, origin, state, boxShown, costumePage, pointer, interactive);
         var money = HudInventoryLayout.Money(origin);
         painter.TextCentered(_gold, money.Left, money.Right, money.Y);
         var weight = HudInventoryLayout.Weight(origin);
@@ -206,7 +213,7 @@ public sealed class HudInventoryPanel
     // still shows the item box of what the pointer is over.
     internal static OwnedItemView CarriedOver(Point origin, OwnerState state, HudInventoryController controller, OwnedItemView dragged, Point pointer)
     {
-        var under = HudInventoryLayout.ItemAt(origin, state.Items, pointer, controller.QuestBoxShown);
+        var under = HudInventoryLayout.ItemAt(origin, state.Items, pointer, controller.QuestBoxShown, controller.CostumePage);
         return under is null || under.InstanceId == dragged?.InstanceId || controller.Hides(under) ? null : under;
     }
 
@@ -264,9 +271,11 @@ public sealed class HudInventoryPanel
         _beltPlacement = default;
     }
 
-    // The original lights the shown page's and the held pair's arrow and the open special item box's button; the button
-    // under the pointer lights too and shows its label above it, and the close button shows its exit sign.
-    private static void DrawButtons(HudPainter painter, Point origin, OwnerState state, bool boxShown, Point pointer, bool interactive)
+    // The original lights the shown page's and the held pair's arrow, the open special item box's button and the shown
+    // costume page's; the button under the pointer lights too and shows its label above it, and the close button shows
+    // its exit sign.
+    private static void DrawButtons(HudPainter painter, Point origin, OwnerState state, bool boxShown, bool costumePage, Point pointer,
+        bool interactive)
     {
         var questBox = HudInventoryLayout.QuestBoxButton(origin);
         if (!boxShown)
@@ -281,6 +290,8 @@ public sealed class HudInventoryPanel
             DrawButton(painter, HudInventoryLayout.PageButton(origin, side), art, side == state.BagPage, HudArt.PageHints[side], 0, pointer, interactive);
             DrawButton(painter, HudInventoryLayout.PairButton(origin, side), art, side == state.WeaponSet, HudArt.PairHints[side], 0, pointer, interactive);
         }
+
+        DrawButton(painter, HudInventoryLayout.CostumeButton(origin), HudArt.CostumeButton, costumePage, HudArt.CostumeHint, 0, pointer, interactive);
 
         DrawButton(painter, HudInventoryLayout.ShopButton(origin), PersonalShops.HudPersonalShopArt.InventoryButton, false,
             PersonalShops.HudPersonalShopArt.InventoryInfo, -39, pointer, interactive);

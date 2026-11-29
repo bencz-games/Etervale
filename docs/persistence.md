@@ -136,7 +136,9 @@ and its account warehouse are always written together, so a gold or item move be
 - Each `SavedItem` carries the copy's `Roll` (`ItemRoll`: rolled stats, requirements, price, specialization and its
   bonuses). An item saved without one (older rows) restores in its shop form with its saved `JobSpecMask`;
   `RolledBonus` is read and ignored. Saved equipment only needs to fit its slot (`PlayerCharacter.CanHold`): a worn item
-  whose requirements are no longer met is restored worn.
+  whose requirements are no longer met is restored worn. A costume saved in the armour slot (before the costume slot)
+  is worn in the costume slot, shown (`CharacterStateCodec.SavedSlot`); the equipment's `CostumeShown` keeps whether the
+  worn costume shows over the armour.
 - `[]` (inventory, skills, warehouse) and `{}` (equipment) are the blank values and restore as empty state.
 - An inventory item whose saved anchor no longer fits its footprint moves to the first free cell.
 - `SavedItem.Link` is a bound Union Core's clan member (written only when set).

@@ -551,14 +551,15 @@ internal sealed class CharacterSelectScene
             summary.Tier,
             summary.FaceIndex,
             summary.HairIndex);
-        // The roster shows the character in its armour, empty-handed.
+        // The roster shows the character in its armour or costume, empty-handed.
         visuals = EquipmentVisuals.Apply(
             visuals,
             summary.ArmorKey,
             weapon: "",
             offHand: "",
             summary.InVillage,
-            definition.MotionJobMask);
+            definition.MotionJobMask,
+            summary.CostumeKey);
         return true;
     }
 

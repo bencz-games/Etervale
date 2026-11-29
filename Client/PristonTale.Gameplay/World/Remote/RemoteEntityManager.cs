@@ -646,14 +646,15 @@ public sealed partial class RemoteEntityManager
         return false;
     }
 
-    // Every other player's body item ("" while unknown), whether it is shown (alive, outside a village) and its model yaw.
+    // Every other player's costume ("" for none or while unknown), whether it is shown (alive, outside a village) and its
+    // model yaw.
     public void ForEachWearer(Action<ulong, string, bool, float> visit)
     {
         foreach (var (entityId, appearance) in _playerAppearances)
         {
             if (_entities.TryGetValue(entityId, out var entity) && entity is RemoteEntity)
             {
-                visit(entityId, appearance.ArmorKey, !entity.IsDead && !appearance.InVillage, entity.RenderFacing);
+                visit(entityId, appearance.CostumeKey, !entity.IsDead && !appearance.InVillage, entity.RenderFacing);
             }
         }
     }
@@ -838,7 +839,8 @@ public sealed partial class RemoteEntityManager
             CharacterHead.Apply(defaults, appearance.Class, appearance.Tier, appearance.FaceIndex, appearance.HairIndex),
             appearance.Class, appearance.BigHead);
         uint jobMask = _classRegistry.Get(appearance.Class).Definition.MotionJobMask;
-        return EquipmentVisuals.Apply(head, appearance.ArmorKey, appearance.WeaponKey, appearance.OffHandKey, appearance.InVillage, jobMask);
+        return EquipmentVisuals.Apply(head, appearance.ArmorKey, appearance.WeaponKey, appearance.OffHandKey, appearance.InVillage, jobMask,
+            appearance.CostumeKey);
     }
 
     private bool TryResolveVisuals(PlayerClass playerClass, out CharacterVisualSet visuals)

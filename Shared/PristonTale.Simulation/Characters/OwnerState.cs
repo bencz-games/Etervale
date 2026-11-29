@@ -81,6 +81,9 @@ public sealed record OwnerState(
     public int BagPage { get; init; }
     public int WeaponSet { get; init; }
 
+    // Whether the worn costume shows over the armour (PlayerCharacter.CostumeShown).
+    public bool CostumeShown { get; init; }
+
     // Class tier 0..3 and the points the final tier's skills spend.
     public int Tier { get; init; }
     public int EliteSkillPoints { get; init; }
@@ -150,6 +153,7 @@ public sealed record OwnerState(
             Tier = character.Tier,
             BagPage = character.BagPage,
             WeaponSet = character.WeaponSet,
+            CostumeShown = character.CostumeShown,
             EliteSkillPoints = character.EliteSkillPoints,
             Skills = previous is not null && previous.SkillsRevision == character.Skills.Revision ? previous.Skills : SkillViews(character.Skills),
             CarriedWeight = character.Derived.CarriedWeight,

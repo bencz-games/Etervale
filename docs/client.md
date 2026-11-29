@@ -488,6 +488,12 @@ come from the window's text input (`Game1` to `GameClient.TypeCharacter` to `Scr
   button stays dark with red help where the server's `RestartOffer` says the field restart is closed (nothing in the
   castle field). The town is chosen after 20 s open; a refused or busy answer opens it again, a stored exit quits the
   game. The scene (`GameScene.Restart.cs`) keeps the last offer and sends `RestartAsync`.
+- Costume page (`HudInventoryLayout.CostumeButton`, the shipped `Inven.bmp`'s third button at (502, 525)): a click shows
+  or hides it (`HudInventoryController.CostumePage`); `Inven/CArrow.bmp` lights the button while it shows or under the
+  pointer, with the `Costume.bmp` label. The page is the server's `PlayerCharacter.CostumeShown`
+  (`InventoryAction.ShowCostume`): shown, the character wears the costume's body for everyone, hidden the armour's. The
+  page draws `Inven/Costume-UI.bmp` at (572, 431) over the weapon, armour and off-hand boxes, which it hides (`HudInventoryLayout.ShowsSlot`), and its middle box is the costume slot, at the
+  armour slot's place: a costume is worn there by setting it down or with a right click.
 - Side buttons (`HudInventoryLayout.PageButton`, `PairButton`): the bag page A/B under the bag at (26, 572) and
   (48, 572), and the weapon pair A/B at (524, 525) and (546, 525) (the shipped `Inven.bmp`'s place, 5 pixels right of and
   11 below the original's table); `LeftArrow.bmp`/`RightArrow.bmp` light the shown page and the held pair, and the
@@ -861,8 +867,11 @@ come from the window's text input (`Game1` to `GameClient.TypeCharacter` to `Scr
   abort character entry or remote-player preparation. An
   armour or robe wears the body of its catalog ordinal (`ArmorSlots`: ordinals from 26 sit sixteen slots further, so
   DA126-129 wear the 25th-28th bodies, DA301/401 the 29th, DA302-304/402-404 the 30th-32nd and DA131+ the costume
-  bodies) from its class row (A, B, C, D, mA, mB, mC, mD, E, mE, f; 75 slots each); premium costumes (`CA`) keep the
-  class body and wear wings, and an armour missing from `ArmorSlots` keeps the class body. The phantoms, daggers and
+  bodies) from its class row (A, B, C, D, mA, mB, mC, mD, E, mE, f; 80 slots each). A worn costume with a body draws
+  it over the armour's: after the original's 75 slots come the wedding (DA156/157), Chinese (DA158/159), kimono
+  (DA160/161) and Korean (DA164/165) families, the robes' too, and Hopy's and Cupy's (CA547/548/647/648), each class
+  row its own; other premium costumes keep the armour's body and wear wings, and an armour missing from `ArmorSlots`
+  keeps the class body. The phantoms, daggers and
   vambraces use the Shaman's, the Assassin's and the Martial Artist's motion indices (phantoms 101-129 and 151-153 from
   261, daggers from 293, vambraces 101-137 from 325). The Assassin holds a dagger in each hand (`Bip weapon01` and
   `Bip weapon05`) and hangs the two on `Bip in07` and `Bip in08` in a village; the Martial Artist wears a vambrace on

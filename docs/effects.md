@@ -502,7 +502,8 @@ more red and blue light for 16 ticks of every 32 left (`ActorLookBook`).
 The premium costume armours and robes show a wing at the wearer's back (`CostumeWings`, `Effect/Vfx/Costumes`):
 Cygnus CA166-169 / CA266-269 `vfx.costume.wing.blue`, Aquila CA185-188 / CA285-288 `vfx.costume.wing.white`, Corvus
 CA189-192 / CA289-292 `vfx.costume.wing.red`. The wing model hangs 2.42 below the wearer's origin plus its own height,
-turns with the wearer and is hidden in a village and on the dead. Costume bodies keep the class body.
+turns with the wearer and is hidden in a village and on the dead. They show while the costume is worn in the costume
+slot, and keep the armour's body.
 
 ### Basic shots
 
@@ -577,7 +578,7 @@ light and trail effects on its holder's weapon while it lasts, beside any class-
 - Weapon bands use a fixed blade length per effect, not the equipped weapon's length.
 - Afterimages and the enlarged weapon are extra actors; translucent actors draw in the transparent queue without depth
   writes or motion vectors and cast no shadow.
-- Costume bodies (CA) keep the class body; only their wings are drawn.
+- The winged premium costumes keep the armour's body; only their wings are drawn.
 - `Color`/`AddColor` blends draw additively with squared colour; `Shadow`/`InvShadow` darken in the HDR scene.
 
 ## Pitfalls

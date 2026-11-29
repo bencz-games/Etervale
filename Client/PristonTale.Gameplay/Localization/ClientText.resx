@@ -527,6 +527,7 @@ go on to the high tower.</value></data>
   <data name="ItemKind.Bow" xml:space="preserve"><value>Bow</value></data>
   <data name="ItemKind.Bracelet" xml:space="preserve"><value>Bracelet</value></data>
   <data name="ItemKind.Claw" xml:space="preserve"><value>Claw</value></data>
+  <data name="ItemKind.Costume" xml:space="preserve"><value>Costume</value></data>
   <data name="ItemKind.Dagger" xml:space="preserve"><value>Dagger</value></data>
   <data name="ItemKind.ForceOrb" xml:space="preserve"><value>Force orb</value></data>
   <data name="ItemKind.Gloves" xml:space="preserve"><value>Gloves</value></data>

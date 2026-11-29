@@ -20,6 +20,21 @@ public sealed partial class PlayerCharacter
     public ItemInstance StoredOffHand => _storedOffHand;
     public int WeaponSet { get; private set; }
 
+    // Whether the worn costume shows over the armour (the inventory's costume page); worn, it adds its roll either way.
+    public bool CostumeShown { get; private set; }
+
+    public bool TryShowCostume(bool shown)
+    {
+        if (shown == CostumeShown)
+        {
+            return false;
+        }
+
+        CostumeShown = shown;
+        OnInventoryChanged();
+        return true;
+    }
+
     // An item on the cursor (carried, by its id; empty for none) goes along to the page shown: it is laid on that page's
     // first free cells, as the cursor keeps it there until it is set down. No room there refuses the switch.
     public bool TrySwitchBagPage(int page, Guid carried = default)
@@ -86,6 +101,8 @@ public sealed partial class PlayerCharacter
         WeaponSet = set;
     }
 
+    public void RestoreCostumeShown(bool shown) => CostumeShown = shown;
+
     // A saved item of the stored pair, held by the same rules as the held pair.
     public bool RestoreStored(EquipmentSlot slot, ItemInstance item)
     {
@@ -119,6 +136,7 @@ public sealed partial class PlayerCharacter
         _storedOffHand = source._storedOffHand?.Copy(1, preserveId: true);
         BagPage = source.BagPage;
         WeaponSet = source.WeaponSet;
+        CostumeShown = source.CostumeShown;
         Held = source.Held?.Copy(source.Held.Count, preserveId: true);
     }
 

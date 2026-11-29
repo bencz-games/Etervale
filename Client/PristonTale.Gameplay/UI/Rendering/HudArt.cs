@@ -81,6 +81,12 @@ public static class HudArt
     public static readonly string[] PairHints = [Sin + "Inven/InfoBox/ButtonA.bmp", Sin + "Inven/InfoBox/ButtonB.bmp"];
     public const string CloseHint = Sin + "Inven/InfoBox/ButtonExit.bmp";
 
+    // The costume page: its button lit (shown or under the pointer), its label, and the panel drawn over the weapon, armour
+    // and off-hand boxes, the costume slot in the middle.
+    public const string CostumeButton = Sin + "Inven/CArrow.bmp";
+    public const string CostumeHint = Sin + "Inven/InfoBox/Costume.bmp";
+    public const string CostumePanel = Sin + "Inven/Costume-UI.bmp";
+
     // The special item box: its button closed and open (or under the pointer), the 44-pixel box drawn for each of its
     // boxes over the bag, and its labels (open it, close it).
     public const string QuestBoxButton = Sin + "Inven/QuestItem_.bmp";
@@ -155,6 +161,7 @@ public static class HudArt
         .. MenuButtons, .. MenuButtonsDown, .. MenuInfo,
         SkillNormal, SkillWindow, SkillWindowSecond, SkillPageForward, SkillPageBack, SkillSelect, SkillGauge, SkillGaugeBack, SkillGaugePassive, SkillTraining, SkillTrainingTop, .. ShortKeys,
         Inventory, PuzzleBoard, CoverLarge, CoverMiddle, CoverSmall, PotionBack, SideLeft, SideRight, .. PageHints, .. PairHints, CloseHint,
+        CostumeButton, CostumeHint, CostumePanel,
         QuestBoxButton, QuestBoxButtonOpen, QuestBoxTile, QuestBoxHint, QuestBoxCloseHint, QuestBoxGlow,
         Status, StatusPoint, StatusArrow, StatusArrowDown,
         .. InfoBox,

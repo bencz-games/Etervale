@@ -22,8 +22,8 @@ public sealed class PlayerEquipmentPresentation
     private bool _appearanceVillage;
     public PlayerActorHandles Handles => _playerHandles;
 
-    // The body item worn now ("" for none).
-    public string ArmorKey { get; private set; } = "";
+    // The costume shown now ("" for none or hidden).
+    public string CostumeKey { get; private set; } = "";
 
     public string WeaponKey => (_requestedPlayerVisuals ?? _basePlayerVisuals)?.WeaponKey ?? "";
 
@@ -88,6 +88,7 @@ public sealed class PlayerEquipmentPresentation
             string weapon = "";
             string armor = "";
             string offHand = "";
+            string costume = "";
             foreach (var item in owner.Items)
             {
                 switch ((EquipmentSlot)item.Slot)
@@ -101,11 +102,14 @@ public sealed class PlayerEquipmentPresentation
                     case EquipmentSlot.OffHand:
                         offHand = item.CatalogKey;
                         break;
+                    case EquipmentSlot.Costume when owner.CostumeShown:
+                        costume = item.CatalogKey;
+                        break;
                 }
             }
 
-            ArmorKey = armor;
-            var desired = EquipmentVisuals.Apply(_basePlayerVisuals, armor, weapon, offHand, village, _jobMask);
+            CostumeKey = costume;
+            var desired = EquipmentVisuals.Apply(_basePlayerVisuals, armor, weapon, offHand, village, _jobMask, costume);
             if (desired != _requestedPlayerVisuals)
             {
                 _requestedPlayerVisuals = desired;

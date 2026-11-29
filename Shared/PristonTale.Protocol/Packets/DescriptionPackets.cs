@@ -7,8 +7,9 @@ namespace PristonTale.Protocol.Packets;
 
 internal static class DescriptionWire
 {
-    // Version 2 carries the player's shop sign after the fields of version 1; version 3 then the player's clan.
-    public const ushort Version = 3;
+    // Version 2 carries the player's shop sign after the fields of version 1; version 3 then the player's clan, version 4
+    // its costume.
+    public const ushort Version = 4;
     public const int MaxNameBytes = 64;
     public const int MaxModelBytes = 160;
 
@@ -65,6 +66,9 @@ public sealed record DescribedPlayer(
     public ulong ClanId { get; init; }
     public string ClanName { get; init; } = "";
     public int ClanMark { get; init; }
+
+    // The worn costume's code, 0 for none.
+    public uint Costume { get; init; }
 }
 
 // A held item's glow: {int8 Blink (0 none, below 0 steady), int16 R, G, B, A, float32 Scale, int8 Mix (-1 none), uint8
@@ -117,13 +121,14 @@ public sealed record DescribedTemplate(
     int Class = 0,
     int ShadowSize = 0);
 
-// S->C: what a viewer needs to draw an entity, for one description revision. {header, uint16 Version = 2, uint16 Flags =
+// S->C: what a viewer needs to draw an entity, for one description revision. {header, uint16 Version = 4, uint16 Flags =
 // 0, varuint EntityId, uint8 Revision, uint8 Kind, varuint Level, varuint MoveSpeed, float32 AttackRate, text Name, text
 // Model}, then for a player {varuint Class, Tier, Face, Hair, text HeadModel, uint32 Weapon, Armor, OffHand, uint8 Flags (1
 // village, 2 Phoenix), uint8 HelperPet, uint8 BigHead, glow WeaponGlow, glow OffHandGlow (DescribedGlow), text ShopSign
-// (from version 2)}, else {varuint Template, float32 TemplateScale, varuint SoundCode, varint PortraitY, PortraitZ,
-// uint8 Brood, varuint Owner, float32 InstanceScale, uint32 NpcServices, varuint Class (the monster class: 1 boss, 200
-// hammer), varint ShadowSize (-1 none, 0 small to 3 large)}. Text is UTF-8 with a uint16 byte length.
+// (from version 2), varuint ClanId, text ClanName, varuint ClanMark (from version 3), uint32 Costume (from version 4)},
+// else {varuint Template, float32 TemplateScale, varuint SoundCode, varint PortraitY, PortraitZ, uint8 Brood, varuint
+// Owner, float32 InstanceScale, uint32 NpcServices, varuint Class (the monster class: 1 boss, 200 hammer), varint
+// ShadowSize (-1 none, 0 small to 3 large)}. Text is UTF-8 with a uint16 byte length.
 public sealed record EntityDescriptionPacket(
     ulong EntityId,
     byte Revision,
@@ -136,9 +141,10 @@ public sealed record EntityDescriptionPacket(
     DescribedPlayer? Player = null,
     DescribedTemplate? Template = null)
 {
-    // The player part (four varuints, the head model, three codes, three bytes, two glows, the sign, the clan) is the larger tail.
+    // The player part (four varuints, the head model, three codes, three bytes, two glows, the sign, the clan, the costume)
+    // is the larger tail.
     private const int PlayerPart = 5 * 4 + 2 + DescriptionWire.MaxModelBytes + 4 * 3 + 3 + 2 * DescribedGlow.Size + 2 + PersonalShopLimits.MaxSignBytes
-        + VarInt.MaxBytes64 + 2 + ClanWire.MaxClanNameBytes + 5;
+        + VarInt.MaxBytes64 + 2 + ClanWire.MaxClanNameBytes + 5 + 4;
     public const int MaximumSize = 8 + 4 + VarInt.MaxBytes64 + 2 + 5 * 2 + 4 + (2 + DescriptionWire.MaxNameBytes) + (2 + DescriptionWire.MaxModelBytes)
         + PlayerPart;
 
@@ -174,6 +180,7 @@ public sealed record EntityDescriptionPacket(
             writer.VarUInt(player.ClanId);
             NpcWire.Text(ref writer, player.ClanName, ClanWire.MaxClanNameBytes);
             writer.VarUInt((ulong)Math.Max(0, player.ClanMark));
+            writer.UInt32(player.Costume);
         }
         else
         {
@@ -227,6 +234,7 @@ public sealed record EntityDescriptionPacket(
                 var clanId = version >= 3 ? reader.VarUInt() : 0UL;
                 var clanName = version >= 3 ? NpcWire.Text(ref reader, ClanWire.MaxClanNameBytes) : "";
                 var clanMark = version >= 3 ? reader.VarUInt31() : 0;
+                var costume = version >= 4 ? reader.UInt32() : 0u;
                 return new EntityDescriptionPacket(entityId, revision, kind, level, moveSpeed, attackRate, name, model,
                     new DescribedPlayer(playerClass, tier, face, hair, head, weapon, armor, offHand, (flags & 1) != 0, (flags & 2) != 0, pet, bigHead)
                     {
@@ -235,7 +243,8 @@ public sealed record EntityDescriptionPacket(
                         ShopSign = sign,
                         ClanId = clanId,
                         ClanName = clanName,
-                        ClanMark = clanMark
+                        ClanMark = clanMark,
+                        Costume = costume
                     });
             }
             case EntityKind.Monster or EntityKind.Npc:
