@@ -54,7 +54,8 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
 - `Platform/Native/GraphicsDeviceManager.Native.cs` (issue 018): the native window takes the requested size before the
   device creates its swapchain.
 - `Graphics/Effect/EffectParameter.cs`, `Graphics/Shader/ConstantBuffer.cs` (issue 020): a `Vector4[]` parameter is set
-  under one state key and a constant buffer copies only the changed rows of a scalar or vector array, one span copy each.
+  in one pass under one state key and a constant buffer copies a scalar or vector array one span per element;
+  `ConstantBuffer.SetData` takes an `Array`, and the two files' inherited `TODO` notes are resolved.
 
 **The fork's additions:**
 - `Platform/Native/Graphics.Interop.Etervale.cs`: the P/Invokes of the runtime fork's own exports, and the interface

@@ -17,13 +17,23 @@ whatever the number set.
 
 ## Change
 
-- `Graphics/Effect/EffectParameter.cs`: `SetValue(Vector4[])` writes each element's floats in place and gives the
-  elements and the array one state key.
+- `Graphics/Effect/EffectParameter.cs`: `SetValue(Vector4[])` checks the element type once, writes each element's floats
+  in place and gives the elements and the array one state key.
 - `Graphics/Shader/ConstantBuffer.cs`: an array whose elements are scalars or vectors of floats, one register row
-  each (`IsRowArray`), copies only the elements whose state key is newer than the buffer's last update, each in one span
-  copy. Matrices, structures and other element types keep the general path.
+  each (`IsRowArray`), copies every element in one span copy when the array changed, as upstream copies it row by row.
+  Matrices, structures and other element types keep the general path.
 
 The bytes a constant buffer holds after an update are the same as before; only the work to produce them changed.
+
+The inherited `TODO` comments of the two files are resolved:
+- `ConstantBuffer.SetData` takes an `Array`: `Effect.ReadParameters` gives every numeric parameter a `float[]` or `int[]`,
+  so the unreachable non-array case and its `NotImplementedException` are gone.
+- Matrices stay column-major, the effect compiler's default that every effect of the game keeps; the comment states it.
+- The dirty-state note of `ConstantBuffer.Update` described what the state keys already do and is removed.
+- `EffectParameter.Data` holds arrays and resources, which are references: setting a value neither boxes nor allocates,
+  so the note about boxing was wrong and is replaced by what the property holds.
+- `GetValueSingle` keeps XNA's contract (an `int` or `bool` parameter throws `InvalidCastException`); its question is
+  removed.
 
 ## Test
 

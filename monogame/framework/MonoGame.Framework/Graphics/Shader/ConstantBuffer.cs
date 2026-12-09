@@ -3,6 +3,7 @@
 // file 'LICENSE.txt', which is part of this source code package.
 
 using System;
+using System.Runtime.InteropServices;
 
 namespace Microsoft.Xna.Framework.Graphics
 {
@@ -61,7 +62,9 @@ namespace Microsoft.Xna.Framework.Graphics
             PlatformClear();
         }
 
-        private void SetData(int offset, int rows, int columns, object data)
+        // Etervale fork (monogame/issues/020): data is the parameter's float[] or int[] (Effect.ReadParameters gives every
+        // numeric parameter one), so no non-array case remains.
+        private void SetData(int offset, int rows, int columns, Array data)
         {
             // Shader registers are always 4 bytes and all the
             // incoming data objects should be 4 bytes per element.
@@ -71,28 +74,18 @@ namespace Microsoft.Xna.Framework.Graphics
             // Take care of a single element.
             if (rows == 1 && columns == 1)
             {
-                // EffectParameter stores all values in arrays by default.             
-                if (data is Array)
-                    Buffer.BlockCopy(data as Array, 0, _buffer, offset, elementSize);
-                else
-                {
-                    // TODO: When we eventually expose the internal Shader 
-                    // API then we will need to deal with non-array elements.
-                    throw new NotImplementedException();
-                }
+                Buffer.BlockCopy(data, 0, _buffer, offset, elementSize);
             }
 
 
             // Take care of the single copy case!
             else if (rows == 1 || (rows == 4 && columns == 4)) {
-                Buffer.BlockCopy(data as Array, 0, _buffer, offset, rows*columns*elementSize);
+                Buffer.BlockCopy(data, 0, _buffer, offset, rows*columns*elementSize);
             } else
             {
-                var source = data as Array;
-
                 var stride = (columns*elementSize);
                 for (var y = 0; y < rows; y++)
-                    Buffer.BlockCopy(source, stride*y, _buffer, offset + (rowSize*y), columns*elementSize);
+                    Buffer.BlockCopy(data, stride*y, _buffer, offset + (rowSize*y), columns*elementSize);
             }
         }
 
@@ -107,16 +100,13 @@ namespace Microsoft.Xna.Framework.Graphics
             if (elements.Count > 0 && IsRowArray(elements))
             {
                 // Etervale fork (monogame/issues/020): an array of scalars or vectors, one register row an element,
-                // copies only the elements set since the last update, each in a single span copy.
+                // copies each element in a single span copy.
                 var target = _buffer.AsSpan();
                 for (var i = 0; i < elements.Count; i++)
                 {
                     var element = elements[i];
-                    if (element.StateKey >= _stateKey)
-                    {
-                        var data = ((float[])element.Data).AsSpan(0, element.ColumnCount);
-                        System.Runtime.InteropServices.MemoryMarshal.AsBytes(data).CopyTo(target.Slice(offset + i * rowSize));
-                    }
+                    var data = ((float[])element.Data).AsSpan(0, element.ColumnCount);
+                    MemoryMarshal.AsBytes(data).CopyTo(target.Slice(offset + i * rowSize));
                 }
 
                 rowsUsed = elements.Count;
@@ -137,17 +127,17 @@ namespace Microsoft.Xna.Framework.Graphics
                     case EffectParameterType.Single:
                     case EffectParameterType.Int32:
                     case EffectParameterType.Bool:
-                        // HLSL assumes matrices are column-major, whereas in-memory we use row-major.
-                        // TODO: HLSL can be told to use row-major. We should handle that too.
+                        // Etervale fork (monogame/issues/020): SetValue(Matrix) stores a matrix transposed for HLSL's
+                        // default column-major packing, which every effect of the game keeps: one register per column.
                         if (param.ParameterClass == EffectParameterClass.Matrix)
                         {
                             rowsUsed = param.ColumnCount;
-                            SetData(offset, param.ColumnCount, param.RowCount, param.Data);
+                            SetData(offset, param.ColumnCount, param.RowCount, (Array)param.Data);
                         }
                         else
                         {
                             rowsUsed = param.RowCount;
-                            SetData(offset, param.RowCount, param.ColumnCount, param.Data);
+                            SetData(offset, param.RowCount, param.ColumnCount, (Array)param.Data);
                         }
                         break;
                     default:
@@ -168,14 +158,6 @@ namespace Microsoft.Xna.Framework.Graphics
 
         public void Update(EffectParameterCollection parameters)
         {
-            // TODO:  We should be doing some sort of dirty state 
-            // testing here.
-            //
-            // It should let us skip all parameter updates if
-            // nothing has changed.  It should not be per-parameter
-            // as that is why you should use multiple constant
-            // buffers.
-
             // If our state key becomes larger than the 
             // next state key then the keys have rolled 
             // over and we need to reset.

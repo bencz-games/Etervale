@@ -31,7 +31,7 @@ public enum RenderSection
     Environment,
     Reflections,
     Volumetric,
-    // The post chain (ComposeScene), after Frame closes; Frame plus Compose is the frame's GPU work.
+    // The post chain (ComposeScene), after Frame closes; Frame plus Compose is the frame's GPU work but the HUD's.
     Compose,
     // The physical sky's tables, cloud march and cloud shadow before the sky draws.
     SkyUpdate

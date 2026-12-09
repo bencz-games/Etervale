@@ -34,11 +34,12 @@ public readonly record struct PristonSkyInputs(
     float Haze = 0f);
 
 // The physical sky (Shaders/Passes/Atmosphere.fx): the transmittance and multiple-scattering tables built once, then
-// each frame (Update, before the scene's targets are bound) the sky view, and on each march (at most CloudMarchInterval
-// apart) the clouds' hemisphere and their shadow on the ground; Draw paints the sky into the bound sky target, for any view (the scene, the fog's capture, the
-// environment's faces). The clouds' hemisphere (azimuth by elevation, most texels near the horizon) marches one texel
-// of each 2x2 block in turn each march and blends it into a history that moves with the clouds (CloudHistory), so
-// moving and changing clouds leave neither blocks of older texels nor a trailing edge.
+// each frame (Update, before the scene's targets are bound) the sky view, and on each march (at most CloudMarchRate a
+// second) the clouds' hemisphere and their shadow on the ground; Draw paints the sky into the bound sky target, for any
+// view (the scene, the fog's capture, the environment's faces). The clouds' hemisphere (azimuth by elevation, most
+// texels near the horizon) marches one texel of each 2x2 block in turn each march and blends it into a history that
+// moves with the clouds (CloudHistory), so moving and changing clouds leave neither blocks of older texels nor a
+// trailing edge.
 public sealed class PristonPhysicalSky : IDisposable
 {
     public const string AssetName = "Effects/Atmosphere";
@@ -63,10 +64,9 @@ public sealed class PristonPhysicalSky : IDisposable
     // is a jump.
     public const float CloudOffsetTile = 60f;
     private const float LargestCloudMotion = 2f;
-    // The clouds march (and their shadow redraws) at most this often: a faster frame keeps the last march, and the wind's
-    // motion waits for the next one, so frame rates above 60 cost no more cloud work a second than 60 does. The time owed
-    // carries over, up to two marches.
-    private const float CloudMarchInterval = 1f / 60f;
+    // The clouds march (and their shadow redraws) at most this often a second: a faster frame keeps the last march, and
+    // the wind's motion waits for the next one, so frame rates above 60 cost no more cloud work a second than 60 does.
+    private const int CloudMarchRate = 60;
 
     private readonly GraphicsDevice _device;
     private readonly PristonFullscreenTriangle _triangle;
@@ -84,8 +84,7 @@ public sealed class PristonPhysicalSky : IDisposable
     private float _overcast;
     private bool _cloudsValid;
     private int _marches;
-    private uint? _lastMilliseconds;
-    private float _marchOwed;
+    private readonly FixedRateRefreshScheduler _march = new();
 
     internal PristonPhysicalSky(GraphicsDevice device, ContentManager content, PristonFullscreenTriangle triangle, IClientLog log)
     {
@@ -139,9 +138,7 @@ public sealed class PristonPhysicalSky : IDisposable
             _ => 0
         };
         CloudsDrawn = size > 0 && inputs.Coverage > 0f;
-        var elapsed = _lastMilliseconds is { } last ? unchecked(milliseconds - last) / 1000f : 0f;
-        _lastMilliseconds = milliseconds;
-        _marchOwed = MathF.Min(_marchOwed + elapsed, 2f * CloudMarchInterval);
+        var marchDue = _march.ShouldRefresh(milliseconds, CloudMarchRate, CloudsDrawn);
         if (!CloudsDrawn)
         {
             CloudShadowParams = Vector4.Zero;
@@ -160,12 +157,11 @@ public sealed class PristonPhysicalSky : IDisposable
             _cloudsValid = false;
         }
 
-        if (_cloudsValid && _marchOwed < CloudMarchInterval)
+        if (_cloudsValid && !marchDue)
         {
             return;
         }
 
-        _marchOwed = _cloudsValid ? _marchOwed - CloudMarchInterval : 0f;
         _marches++;
         // The field's motion since the last march (the offset wraps at the coverage tile); a jump (a warp, a new field)
         // starts the clouds over.

@@ -426,7 +426,6 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
     private const float WarpCorrection = 200f;
     private float _pendingWarpDelay;
 
-    // CPU time of the screen's steps for the render statistics.
     public GameplayFrameTimes Times { get; } = new();
 
     public void Update(GameTime gameTime)
