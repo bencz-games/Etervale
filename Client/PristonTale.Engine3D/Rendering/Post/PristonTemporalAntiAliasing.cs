@@ -30,6 +30,14 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
     private readonly EffectParameter _motion;
     private readonly EffectParameter _history;
     private readonly EffectParameter _texelSize;
+    // PostTemporal.fx Neighbourhood: the centre, its four sides, then its four corners.
+    private static readonly Vector2[] Neighbourhood =
+    [
+        new(0, 0), new(-1, 0), new(1, 0), new(0, -1), new(0, 1), new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)
+    ];
+
+    private readonly Vector4[] _weights = new Vector4[3];
+    private readonly EffectParameter _reconstruction;
     private readonly EffectParameter _jitterParams;
     private readonly EffectParameter _currentDirectionToWorld;
     private readonly EffectParameter _previousDirectionToClip;
@@ -53,6 +61,7 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _history = parameters["History"];
         _texelSize = parameters["TexelSize"];
         _jitterParams = parameters["JitterParams"];
+        _reconstruction = parameters["Reconstruction"];
         _currentDirectionToWorld = parameters["CurrentDirectionToWorld"];
         _previousDirectionToClip = parameters["PreviousDirectionToClip"];
         _blendParams = parameters["BlendParams"];
@@ -107,6 +116,26 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
     public static Vector2 PixelsToClip(Vector2 pixels, int width, int height) =>
         new(2f * pixels.X / width, -2f * pixels.Y / height);
 
+    // The Gaussian weights of the current frame's 3x3 neighbourhood around the unjittered pixel centre (PostTemporal.fx
+    // Neighbourhood order), normalised: the offset of each neighbour from the jittered sample is its own minus the jitter,
+    // the same for every pixel.
+    internal static Vector4[] ReconstructionWeights(Vector2 jitter, Vector4[] weights)
+    {
+        Span<float> w = stackalloc float[9];
+        var sum = 0f;
+        for (var k = 0; k < Neighbourhood.Length; k++)
+        {
+            var d = Neighbourhood[k] - jitter;
+            w[k] = MathF.Exp(-FilterSharpness * d.LengthSquared());
+            sum += w[k];
+        }
+
+        weights[0] = new Vector4(w[0], w[1], w[2], w[3]) / sum;
+        weights[1] = new Vector4(w[4], w[5], w[6], w[7]) / sum;
+        weights[2] = new Vector4(w[8] / sum, 0f, 0f, 0f);
+        return weights;
+    }
+
     public RenderTarget2D Resolve(Texture2D scene, Texture2D motion, in PristonTemporalFrame frame)
     {
         EnsureSize(scene.Width, scene.Height);
@@ -119,7 +148,8 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _motion.SetValue(motion);
         _history.SetValue(_histories[previous]);
         _texelSize.SetValue(new Vector4(1f / scene.Width, 1f / scene.Height, scene.Width, scene.Height));
-        _jitterParams.SetValue(new Vector4(frame.JitterPixels, FilterSharpness, _historyValid ? 1f : 0f));
+        _jitterParams.SetValue(new Vector4(frame.JitterPixels, 0f, _historyValid ? 1f : 0f));
+        _reconstruction.SetValue(ReconstructionWeights(frame.JitterPixels, _weights));
         _currentDirectionToWorld.SetValue(Matrix.Invert(RotationOnly(frame.View) * frame.Projection));
         _previousDirectionToClip.SetValue(RotationOnly(frame.PreviousView) * frame.PreviousProjection);
         _blendParams.SetValue(new Vector4(MathF.Max(RestWeight, ramp), MathF.Max(MovingWeight, ramp), MovingSpeed, VarianceGamma));

@@ -204,6 +204,17 @@ float4 PS_Composite(FullscreenOut i) : SV_Target0
     float2 base = floor(lowPixel) - 1.0;
     float3 sum = 0.0;
     float weights = 0.0;
+    // The Gaussian in distance is separable: four weights along each axis instead of one exponential per texel.
+    float2 along[4];
+    [unroll]
+    for (int a = 0; a < 4; a++)
+    {
+        float2 offset = base + a - lowPixel;
+        along[a] = exp(-0.5 * offset * offset);
+    }
+
+    float pixelDepth = min(depth, SkyDepthThreshold);
+    float inverseDepth = 1.0 / max(pixelDepth, 1.0);
     [unroll]
     for (int y = 0; y < 4; y++)
     {
@@ -211,11 +222,10 @@ float4 PS_Composite(FullscreenOut i) : SV_Target0
         for (int x = 0; x < 4; x++)
         {
             float2 p = base + float2(x, y);
-            float2 offset = p - lowPixel;
             float4 s = Inscatter.SampleLevel(InscatterSampler, (p + 0.5) / VolumeSize.xy, 0);
-            float spatial = exp(-0.5 * dot(offset, offset)) + 1.0e-3;
+            float spatial = along[x].x * along[y].y + 1.0e-3;
             // Depth weight steep enough to pick the nearest-depth texels at an edge (no fog bled onto a silhouette).
-            float relative = abs(min(s.w, SkyDepthThreshold) - min(depth, SkyDepthThreshold)) / max(min(depth, SkyDepthThreshold), 1.0);
+            float relative = abs(min(s.w, SkyDepthThreshold) - pixelDepth) * inverseDepth;
             float w = spatial / (1.0e-4 + relative * relative);
             sum += s.rgb * w;
             weights += w;

@@ -2,7 +2,8 @@
 // After Karis, "High Quality Temporal Supersampling" (SIGGRAPH 2014), Salvi, "An Excursion in Temporal Supersampling"
 // (GDC 2016) and Pedersen, "Temporal Reprojection Anti-Aliasing in INSIDE" (GDC 2016):
 //  - current sample: Gaussian reconstruction around the unjittered pixel centre from the 3x3 neighbourhood (a third of a
-//    pixel wide, so it adds little to the jitter's own blur; the final pass sharpens what the average still softens);
+//    pixel wide, so it adds little to the jitter's own blur; the final pass sharpens what the average still softens; its
+//    nine weights depend only on the frame's jitter, so PristonTemporalAntiAliasing computes them once a frame);
 //    the variance box (YCoCg) comes from the whole neighbourhood, so jittered high-frequency texture (stone, gold trims)
 //    keeps its history instead of following the jitter;
 //  - motion: of the closest surface among the centre and its four diagonals (silhouettes keep their own motion).
@@ -22,11 +23,12 @@
 cbuffer PostTemporalConstants : register(b0)
 {
     float4 TexelSize;                   // xy 1 / size, zw size (px)
-    float4 JitterParams;                // xy this frame's jitter (px, x right, y down), z reconstruction sharpness, w history valid
+    float4 JitterParams;                // xy this frame's jitter (px, x right, y down), z unused, w history valid
     float4x4 CurrentDirectionToWorld;   // clip (x, y, 1, 1) -> view direction: the unjittered rotation-only inverse
     float4x4 PreviousDirectionToClip;   // view direction (w = 0) -> previous unjittered clip
     float4 BlendParams;                 // x current weight at rest, y when moving, z speed for y (px), w variance gamma
     float4 HistoryParams;               // x pre-exposure ratio (now / previous), y relative depth tolerance
+    float4 Reconstruction[3];           // the nine neighbours' Gaussian weights in Neighbourhood order, summing to 1
 };
 
 Texture2D<float4> Scene : register(t0);
@@ -152,7 +154,6 @@ ResolveOut PS_Resolve(FullscreenOut i)
     float2 centreTexel = floor(pixel);
     float2 centreUv = (centreTexel + 0.5) * texel;
     float3 filtered = 0.0;
-    float weightSum = 0.0;
     float3 m1 = 0.0;
     float3 m2 = 0.0;
     float3 lo = 1.0e9;
@@ -166,13 +167,10 @@ ResolveOut PS_Resolve(FullscreenOut i)
         m2 += ycc * ycc;
         lo = min(lo, ycc);
         hi = max(hi, ycc);
-        float2 d = centreTexel + 0.5 + Neighbourhood[k] - JitterParams.xy - pixel;
-        float w = exp(-JitterParams.z * dot(d, d));
-        filtered += raw * w;
-        weightSum += w;
+        filtered += raw * Reconstruction[k / 4][k % 4];
     }
 
-    filtered = Compress(filtered / weightSum);
+    filtered = Compress(filtered);
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0));
 
