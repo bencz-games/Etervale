@@ -456,8 +456,11 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
   final pass's sharpening gets 0.4 more (capped at 1), since the average of the jittered frames keeps only about two
   thirds of fine texture contrast; depth tolerance 0.06; motion of skinned actors from the previous bone
   palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame; shadow casters, which have no motion,
-  do not set it), of wind and water from the previous
-  animation time. Volumetric and AO noise rotate per frame only with TAA.
+  do not set it), of wind and water from the previous animation time. Cut-outs (foliage, flagged by a negative depth
+  in the motion target) take a current weight of up to 0.3 and a gamma down to 0.9 in step with their speed (full at
+  8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history: a heavy current
+  frame there showed each frame's jitter over their fine texture as a pulse. Volumetric and AO noise rotate per frame
+  only with TAA.
 - **MSAA:** scene target multisampled (2-4), the back buffer never.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.
 

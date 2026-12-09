@@ -207,12 +207,14 @@ ResolveOut PS_Resolve(FullscreenOut i)
     float3 historyColour = Compress(Expand(history.rgb) * HistoryParams.x);
     float currentWeight = lerp(BlendParams.x, BlendParams.y, saturate(speed / BlendParams.z));
     float gamma = BlendParams.w;
-    // Foliage: thin cut-outs swaying in the wind over what is behind them; a long history smears leaves into the gaps
-    // (a ghosted, see-through canopy), so this frame weighs more and the box is tighter.
+    // Foliage: thin cut-outs over what is behind them; moving, a long history smears leaves into the gaps (a ghosted,
+    // see-through canopy), so this frame weighs more and the box is tighter in step with the speed. At rest they keep the
+    // long history: a heavy current frame would show each frame's jitter over the leaves' fine texture as a pulse.
     if (foliage)
     {
-        currentWeight = max(currentWeight, FoliageWeight);
-        gamma = min(gamma, FoliageGamma);
+        float moving = saturate(speed / BlendParams.z);
+        currentWeight = max(currentWeight, FoliageWeight * moving);
+        gamma = lerp(gamma, min(gamma, FoliageGamma), moving);
     }
     float3 boxMin = max(lo, mean - gamma * sigma);
     float3 boxMax = min(hi, mean + gamma * sigma);
