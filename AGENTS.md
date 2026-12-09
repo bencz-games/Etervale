@@ -26,6 +26,9 @@ Applies throughout this repository. Follow the user's explicit instructions firs
   waits. Prepare work outside the loop; apply GPU work on the correct thread.
 - Add comments only for non-obvious invariants, external contracts, legacy formats, or formulas. Avoid XML comments,
   section banners, implementation history, and commented-out code.
+- Hard rule: never leave work for later. No `TODO`/`FIXME` comments, stub or placeholder methods, empty branches that
+  "will be filled", or code written only to make a test pass. Finish the implementation, or stop and report what is
+  missing. In the MonoGame fork, an inherited `TODO` on a path the game uses is resolved when that code is touched.
 - Verify claims against the current implementation. Preserve the user's changes and stay within the task.
   Inspect `git status` and `git diff`; do not run `git add`, `git commit`, or `git push`.
 - When the owner asks for a commit, never add a `Co-Authored-By` trailer or any other co-author or attribution line to

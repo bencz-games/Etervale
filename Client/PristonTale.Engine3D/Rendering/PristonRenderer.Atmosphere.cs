@@ -112,7 +112,7 @@ public sealed partial class PristonRenderer
             CloudQuality,
             MathHelper.Clamp(Mist, 0f, 1f));
         // The clouds' moving shadows show under a fair or broken sky; an overcast one already dims the light evenly.
-        _physicalSky.Update(inputs, camera, _sunSine > PristonPhysicalSky.SunCastsCloudShadows ? SunThrough(cloud, Weather.SunBreak) : 0f);
+        _physicalSky.Update(inputs, camera, _sunSine > PristonPhysicalSky.SunCastsCloudShadows ? SunThrough(cloud, Weather.SunBreak) : 0f, _renderTime);
         _stateCache.InvalidateDeviceState();
     }
 

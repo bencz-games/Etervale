@@ -84,7 +84,7 @@ public sealed class PristonPhysicalSky : IDisposable
     private float _overcast;
     private bool _cloudsValid;
     private int _marches;
-    private float _lastSeconds = float.NaN;
+    private uint? _lastMilliseconds;
     private float _marchOwed;
 
     internal PristonPhysicalSky(GraphicsDevice device, ContentManager content, PristonFullscreenTriangle triangle, IClientLog log)
@@ -109,7 +109,8 @@ public sealed class PristonPhysicalSky : IDisposable
     public bool CloudsDrawn { get; private set; }
 
     // Builds the frame's tables and clouds; binds its own targets, so the caller binds its own again after it.
-    public void Update(in PristonSkyInputs inputs, Vector3 camera, float shadowStrength)
+    // milliseconds: the render clock (PristonRenderClock), whose uint keeps a millisecond's resolution as it wraps.
+    public void Update(in PristonSkyInputs inputs, Vector3 camera, float shadowStrength, uint milliseconds)
     {
         Constants(inputs);
         _device.BlendState = BlendState.Opaque;
@@ -138,8 +139,8 @@ public sealed class PristonPhysicalSky : IDisposable
             _ => 0
         };
         CloudsDrawn = size > 0 && inputs.Coverage > 0f;
-        var elapsed = float.IsNaN(_lastSeconds) ? 0f : MathF.Max(inputs.Seconds - _lastSeconds, 0f);
-        _lastSeconds = inputs.Seconds;
+        var elapsed = _lastMilliseconds is { } last ? unchecked(milliseconds - last) / 1000f : 0f;
+        _lastMilliseconds = milliseconds;
         _marchOwed = MathF.Min(_marchOwed + elapsed, 2f * CloudMarchInterval);
         if (!CloudsDrawn)
         {
