@@ -25,6 +25,7 @@ cbuffer AtmosphereConstants : register(b0)
     float4 CloudMapSize;    // xy texels of the clouds' hemisphere, zw this frame's texel of each 2x2 block
     float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last march, zw unused
     float4 SceneSky;        // x SkyScene's scale from the shown level to the HDR scene's (flash / display scale), yzw unused
+    float4 SkyViewLight;    // x the sky view's scale from the exposure it was built at to this frame's, yzw unused
 };
 
 Texture2D<float4> TransmittanceLut : register(t0);
@@ -341,7 +342,15 @@ float4 PS_SkyView(FullscreenOut i) : SV_Target0
         Medium m = MediumAt(length(p) - BottomRadius);
         float3 stepTransmittance = exp(-m.Extinction * dt);
         float3 integral = (1.0 - stepTransmittance) / max(m.Extinction, 1e-6);
-        float3 light = LightScattering(m, p, direction, ToSun.xyz) * ToSun.w + LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w;
+        float3 light = LightScattering(m, p, direction, ToSun.xyz) * ToSun.w;
+        // With the sun above the horizon the moon's sky is under a ten-thousandth of the sun's, below the table's
+        // half-float precision.
+        [branch]
+        if (ToSun.y <= 0.0)
+        {
+            light += LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w;
+        }
+
         radiance += throughput * light * integral;
         throughput *= stepTransmittance;
     }
@@ -511,7 +520,8 @@ float CloudLightDepth(float3 position, float3 toLight, float jitter)
 
 float3 SkyViewAt(float3 direction)
 {
-    return SkyViewLut.SampleLevel(SkyViewSampler, SkyViewUv(normalize(float3(direction.x, max(direction.y, 0.01), direction.z))), 0).rgb;
+    float2 uv = SkyViewUv(normalize(float3(direction.x, max(direction.y, 0.01), direction.z)));
+    return SkyViewLut.SampleLevel(SkyViewSampler, uv, 0).rgb * SkyViewLight.x;
 }
 
 // One texel of the clouds' hemisphere: rgb the light they send toward the viewer, a the share of the sky behind they

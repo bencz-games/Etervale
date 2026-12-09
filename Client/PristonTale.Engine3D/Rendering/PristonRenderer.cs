@@ -668,9 +668,11 @@ public sealed partial class PristonRenderer : IDisposable
         }
 
         // The realistic sky draws straight into the scene: after the pre-pass, only where it left no surface, or before the
-        // surfaces over the whole target without one. The domes compose in their own target and fill the scene.
+        // surfaces over the whole target without one, or when a pre-passed surface blends over what lies under it (its
+        // edges must blend over the sky, not over the target's last frame). The domes compose in their own target and
+        // fill the scene.
         var sceneSky = skyVisible && PhysicalSkyShown;
-        var skyAfterPrepass = sceneSky && _sceneTargets.Prepass;
+        var skyAfterPrepass = sceneSky && _sceneTargets.Prepass && !BlendsOverPrepass(_renderQueueBuilder.Queue);
         if (!skyAfterPrepass)
         {
             Profiler.Begin(RenderSection.Sky);

@@ -67,6 +67,12 @@ public sealed class PristonPhysicalSky : IDisposable
     // The clouds march (and their shadow redraws) at most this often a second: a faster frame keeps the last march, and
     // the wind's motion waits for the next one, so frame rates above 60 cost no more cloud work a second than 60 does.
     private const int CloudMarchRate = 60;
+    // The sky view is rebuilt whenever the sun or the moon moves or the moon's light against the sun's changes (beyond
+    // a float's rounding of that share), so a moving sky changes as smoothly as when it was rebuilt each frame; the
+    // exposure only scales it (SkyViewLight: both lights carry the same pre-exposure, so the scaled table is the rebuilt
+    // one), and a rebuild past this factor keeps its values in the half floats' range of a fresh build.
+    private const float SkyViewShareRounding = 1e-5f;
+    private const float SkyViewExposureRange = 2f;
 
     private readonly GraphicsDevice _device;
     private readonly PristonFullscreenTriangle _triangle;
@@ -85,6 +91,11 @@ public sealed class PristonPhysicalSky : IDisposable
     private bool _cloudsValid;
     private int _marches;
     private readonly FixedRateRefreshScheduler _march = new();
+    private bool _skyViewBuilt;
+    private Vector3 _skyViewSun;
+    private Vector3 _skyViewMoon;
+    private float _skyViewSunLight;
+    private float _skyViewMoonShare;
 
     internal PristonPhysicalSky(GraphicsDevice device, ContentManager content, PristonFullscreenTriangle triangle, IClientLog log)
     {
@@ -125,7 +136,26 @@ public sealed class PristonPhysicalSky : IDisposable
 
         Set("TransmittanceLut", _transmittance);
         Set("MultipleLut", _multiple);
-        Pass(_skyView, "SkyView");
+        var moonShare = inputs.MoonLight / inputs.SunLight;
+        var exposure = inputs.SunLight / _skyViewSunLight;
+        if (!_skyViewBuilt
+            || inputs.TowardSun != _skyViewSun
+            || inputs.TowardMoon != _skyViewMoon
+            || MathF.Abs(moonShare - _skyViewMoonShare) > SkyViewShareRounding * _skyViewMoonShare
+            || (moonShare == 0f) != (_skyViewMoonShare == 0f)
+            || exposure > SkyViewExposureRange
+            || exposure < 1f / SkyViewExposureRange)
+        {
+            Pass(_skyView, "SkyView");
+            _skyViewBuilt = true;
+            _skyViewSun = inputs.TowardSun;
+            _skyViewMoon = inputs.TowardMoon;
+            _skyViewSunLight = inputs.SunLight;
+            _skyViewMoonShare = moonShare;
+            exposure = 1f;
+        }
+
+        Set("SkyViewLight", new Vector4(exposure, 0f, 0f, 0f));
         Set("SkyViewLut", _skyView);
         Set("CloudNoise", _noise);
 
