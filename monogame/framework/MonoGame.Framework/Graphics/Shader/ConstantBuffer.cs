@@ -104,7 +104,24 @@ namespace Microsoft.Xna.Framework.Graphics
             var rowsUsed = 0;
 
             var elements = param.Elements;
-            if (elements.Count > 0)
+            if (elements.Count > 0 && IsRowArray(elements))
+            {
+                // Etervale fork (monogame/issues/020): an array of scalars or vectors, one register row an element,
+                // copies only the elements set since the last update, each in a single span copy.
+                var target = _buffer.AsSpan();
+                for (var i = 0; i < elements.Count; i++)
+                {
+                    var element = elements[i];
+                    if (element.StateKey >= _stateKey)
+                    {
+                        var data = ((float[])element.Data).AsSpan(0, element.ColumnCount);
+                        System.Runtime.InteropServices.MemoryMarshal.AsBytes(data).CopyTo(target.Slice(offset + i * rowSize));
+                    }
+                }
+
+                rowsUsed = elements.Count;
+            }
+            else if (elements.Count > 0)
             {
                 for (var i=0; i < elements.Count; i++)
                 {
@@ -139,6 +156,14 @@ namespace Microsoft.Xna.Framework.Graphics
             }
 
             return rowsUsed;
+        }
+
+        // Etervale fork (monogame/issues/020): an array whose elements each fill one register row of floats.
+        private static bool IsRowArray(EffectParameterCollection elements)
+        {
+            var first = elements[0];
+            return first.Elements.Count == 0 && first.ParameterType == EffectParameterType.Single && first.RowCount == 1
+                && first.ParameterClass is EffectParameterClass.Scalar or EffectParameterClass.Vector && first.Data is float[];
         }
 
         public void Update(EffectParameterCollection parameters)

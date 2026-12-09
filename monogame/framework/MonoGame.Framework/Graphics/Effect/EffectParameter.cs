@@ -1210,9 +1210,24 @@ namespace Microsoft.Xna.Framework.Graphics
         /// <inheritdoc cref="SetValue(bool)"/>
 		public void SetValue (Vector4[] value)
 		{
+            // Etervale fork (monogame/issues/020): the elements written in place under one state key, which
+            // ConstantBuffer reads to copy only the elements set since its last update.
+            var key = unchecked(NextStateKey++);
             for (var i = 0; i < value.Length; i++)
-				Elements[i].SetValue (value[i]);
-            StateKey = unchecked(NextStateKey++);
+            {
+                var element = Elements[i];
+                if (element.ParameterClass != EffectParameterClass.Vector || element.ParameterType != EffectParameterType.Single)
+                    throw new InvalidCastException();
+
+                var data = (float[])element.Data;
+                data[0] = value[i].X;
+                data[1] = value[i].Y;
+                data[2] = value[i].Z;
+                data[3] = value[i].W;
+                element.StateKey = key;
+            }
+
+            StateKey = key;
 		}
 	}    
 }

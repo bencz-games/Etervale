@@ -445,7 +445,8 @@ they took the domes.
   gold trims shimmering); Gaussian reconstruction of the current frame with sharpness 5 (a third of a pixel); the
   final pass's sharpening gets 0.4 more (capped at 1), since the average of the jittered frames keeps only about two
   thirds of fine texture contrast; depth tolerance 0.06; motion of skinned actors from the previous bone
-  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame), of wind and water from the previous
+  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame; shadow casters, which have no motion,
+  do not set it), of wind and water from the previous
   animation time. Volumetric and AO noise rotate per frame only with TAA.
 - **MSAA:** scene target multisampled (2-4), the back buffer never.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.

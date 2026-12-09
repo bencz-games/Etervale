@@ -187,7 +187,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         float wobblePhase = 0f,
         bool actor = false)
     {
-        _skinned.SetBonePalette(palette);
+        _skinned.SetBonePalette(palette, previous: true);
         _skinned.SetDrawLight(floorLight);
         var overlay = shade?.Overlay;
         _skinned.ApplyMaterial(material, texture, uvScrollOffset, overlay is null ? layerOffset : new Vector2(overlayOffset, 0f), 1f, rimColor, overlay);
@@ -213,7 +213,7 @@ internal sealed class PristonShaderLibrary : IDisposable
 
     public Effect SelectSkinnedShadow(PristonMaterialRuntime material, Texture2D texture, PristonSkinPalette palette, Vector2 uvScrollOffset)
     {
-        _skinned.SetBonePalette(palette);
+        _skinned.SetBonePalette(palette, previous: false);
         _skinned.ApplyCaster(material.AlphaTest ? texture : null, uvScrollOffset);
         return _skinned.Select(material.AlphaTest ? _skinned.CasterMasked : _skinned.Caster);
     }
@@ -231,7 +231,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         float wobblePhase = 0f,
         bool actor = false)
     {
-        _gltf.SetBonePalette(palette);
+        _gltf.SetBonePalette(palette, previous: true);
         _gltf.SetDrawLight(floorLight);
         _gltf.ApplyGltfMaterial(material, rimColor);
         _gltf.ApplyGltfOverlay(shade?.Overlay, overlayOffset);
@@ -249,7 +249,7 @@ internal sealed class PristonShaderLibrary : IDisposable
 
     public Effect SelectGltfShadow(GltfMaterialRuntime material, PristonSkinPalette palette)
     {
-        _gltf.SetBonePalette(palette);
+        _gltf.SetBonePalette(palette, previous: false);
         _gltf.ApplyGltfMaterial(material, Vector3.Zero);
         return _gltf.Select(material.Queue.AlphaTest ? _gltf.CasterMasked : _gltf.Caster);
     }
@@ -447,7 +447,9 @@ internal sealed class PristonShaderLibrary : IDisposable
         private PristonSkinPalette _palette;
         private uint _paletteRevision;
         private uint _motionFrame;
-        private uint _paletteMotionFrame;
+        private PristonSkinPalette _previousPalette;
+        private uint _previousRevision;
+        private uint _previousMotionFrame;
 
         public SurfaceEffect(Effect effect, ShaderVertexFactory factory, Texture2D neutral, StructuredBuffer allLights,
             StructuredBuffer noEnvironment)
@@ -707,19 +709,25 @@ internal sealed class PristonShaderLibrary : IDisposable
             _vertexAnimTime?.SetValue(animationTime);
         }
 
-        // Packing happens once per pose in the owner, not once per material and shadow pass.
-        public void SetBonePalette(PristonSkinPalette palette)
+        // Packing happens once per pose in the owner, not once per material and shadow pass. The previous pose feeds only
+        // the motion vectors, so the shadow casters (previous false) leave it as it is.
+        public void SetBonePalette(PristonSkinPalette palette, bool previous)
         {
-            if (ReferenceEquals(_palette, palette) && _paletteRevision == palette.Revision && _paletteMotionFrame == _motionFrame)
+            if (!ReferenceEquals(_palette, palette) || _paletteRevision != palette.Revision)
             {
-                return;
+                _bonePalette?.SetValue(palette.ShaderRows);
+                _palette = palette;
+                _paletteRevision = palette.Revision;
             }
 
-            _bonePalette?.SetValue(palette.ShaderRows);
-            _previousBonePalette?.SetValue(palette.PreviousRows(_motionFrame));
-            _palette = palette;
-            _paletteRevision = palette.Revision;
-            _paletteMotionFrame = _motionFrame;
+            if (previous && (!ReferenceEquals(_previousPalette, palette) || _previousRevision != palette.Revision
+                    || _previousMotionFrame != _motionFrame))
+            {
+                _previousBonePalette?.SetValue(palette.PreviousRows(_motionFrame));
+                _previousPalette = palette;
+                _previousRevision = palette.Revision;
+                _previousMotionFrame = _motionFrame;
+            }
         }
 
         public void SetVertexAnimation(Vector4 windParams, bool water)
