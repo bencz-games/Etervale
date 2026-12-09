@@ -18,12 +18,13 @@ cbuffer AtmosphereConstants : register(b0)
     float4 MoonFace;        // xyz toward the light on the moon's face (its phase), w the moon disc's radiance
     float4 Night;           // x stars (0..1), y the sky's turn (radians), z airglow radiance, w aurora (0..1)
     float4 Effects;         // x rainbow (0..1), y seconds, z cirrus cover (0..1), w display scale
-    float4 Clouds;          // x coverage, y density scale, z history weight (1 refreshes), w frame
+    float4 Clouds;          // x coverage, y density scale, z history weight (1 refreshes), w march
     float4 CloudOffset;     // xy km of wind and camera (wrapped), z the haze veiling the sun (0..1), w unused
     float4 Flash;           // xyz toward the lightning, w its radiance
     float4 CloudShadowArea; // x extent (km), y overcast grey without clouds (0..1), z unused, w 1 while clouds draw
     float4 CloudMapSize;    // xy texels of the clouds' hemisphere, zw this frame's texel of each 2x2 block
-    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last frame, zw unused
+    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last march, zw unused
+    float4 SceneSky;        // x SkyScene's scale from the shown level to the HDR scene's (flash / display scale), yzw unused
 };
 
 Texture2D<float4> TransmittanceLut : register(t0);
@@ -788,7 +789,8 @@ float3 Moon(float3 direction)
     return MoonFace.w * lit * rim * float3(1.0, 0.97, 0.92);
 }
 
-float4 PS_Sky(FullscreenOut i) : SV_Target0
+// The sky of a pixel at its display level (0..1): Sky encodes it for 8-bit targets, SkyScene writes it into the scene.
+float3 SkyShown(FullscreenOut i)
 {
     float2 ndc = float2(i.Uv.x * 2.0 - 1.0, 1.0 - i.Uv.y * 2.0);
     float4 world = mul(float4(ndc, 0.5, 1.0), InverseViewProjection);
@@ -862,10 +864,31 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
         shown = lerp(kneed, float3(1.0, 0.97, 0.9), saturate((peak - 2.0) / 30.0));
     }
 
-    float3 display = LinearToSrgb(saturate(shown));
+    return saturate(shown);
+}
+
+float4 PS_Sky(FullscreenOut i) : SV_Target0
+{
+    float3 display = LinearToSrgb(SkyShown(i));
     // Dither the 8-bit gradients.
     display += (InterleavedGradientNoise(i.Position.xy) - 0.5) / 255.0;
     return float4(display, 1.0);
+}
+
+struct SkySceneOut
+{
+    float4 Color : SV_Target0;
+    float4 Motion : SV_Target1;
+};
+
+// The scene's sky (PristonPhysicalSky.DrawScene) in half floats, so without the 8-bit dither, and the sky's motion
+// marker and depth for the temporal targets (discarded when they are not bound).
+SkySceneOut PS_SkyScene(FullscreenOut i)
+{
+    SkySceneOut o;
+    o.Color = float4(min(SkyShown(i) * SceneSky.x, HdrCap), 1.0);
+    o.Motion = float4(SkyMotionMarker, SkyMotionMarker, SkyDepth, SkyDepth);
+    return o;
 }
 
 technique Transmittance { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Transmittance(); } }
@@ -875,3 +898,4 @@ technique Clouds { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); Pixe
 technique CloudMerge { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_CloudMerge(); } }
 technique CloudShadow { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_CloudShadow(); } }
 technique Sky { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Sky(); } }
+technique SkyScene { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_SkyScene(); } }

@@ -16,9 +16,9 @@ namespace PristonTale.Engine3D.Rendering;
 // colour target's depth buffer, so the lit pass shades each pixel once (BindPrepass).
 // The caller's render targets and viewport are captured when the scene begins and restored when it is composed, so the
 // scene can be drawn into the back buffer or any 8-bit target. The sky dome is composed display-referred in its own
-// target (its layers are authored for sRGB blending, so its values are sRGB codes; half floats keep the slow gradients
-// of the realistic sky's clouds from banding) and decoded behind the scene (Shaders/Passes/SkyComposite.fx), which also
-// fills the temporal targets.
+// target (its layers are authored for sRGB blending, so its values are sRGB codes; half floats keep its slow gradients
+// from banding) and decoded behind the scene (Shaders/Passes/SkyComposite.fx), which also fills the temporal targets;
+// the realistic sky draws into the scene targets itself (PristonPhysicalSky.DrawScene).
 internal sealed class PristonSceneTargets : IDisposable
 {
     public const string SkyCompositeAsset = "Effects/SkyComposite";
@@ -167,12 +167,18 @@ internal sealed class PristonSceneTargets : IDisposable
         _device.Clear(background);
     }
 
-    // Starts the scene: clears depth (PristonDepth) and fills every scene target with the sky dome composed by BeginSky
-    // (sky true) or a flat radiance, behind everything.
-    public void Fill(bool sky, float displayScale, Vector3 backgroundRadiance)
+    // Starts the scene: binds colour and motion (BindTemporal) and clears depth (PristonDepth). The scene's colour is
+    // then filled by Fill or by the realistic sky (PristonPhysicalSky.DrawScene).
+    public void BeginScene()
     {
         BindTemporal();
         _device.Clear(ClearOptions.DepthBuffer, Vector4.Zero, PristonDepth.Clear, 0);
+    }
+
+    // Fills every scene target bound by BeginScene with the sky dome composed by BeginSky (sky true) or a flat radiance,
+    // behind everything.
+    public void Fill(bool sky, float displayScale, Vector3 backgroundRadiance)
+    {
         _device.BlendState = BlendState.Opaque;
         _skyComposite.CurrentTechnique = sky ? _skyTechnique : _backgroundTechnique;
         if (sky)

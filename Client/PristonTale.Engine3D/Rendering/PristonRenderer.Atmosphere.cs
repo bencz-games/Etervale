@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using PristonTale.Engine3D.Rendering.Atmosphere;
 using PristonTale.Engine3D.Rendering.Lighting;
 
@@ -127,6 +128,14 @@ public sealed partial class PristonRenderer
         _physicalSky.Draw(view, projection);
         _stateCache.InvalidateDeviceState();
         return true;
+    }
+
+    // The realistic sky in the scene's colour and motion targets, at the scene's level (the flash brightens it).
+    private void DrawSceneSky(PristonFrameContext frame, float displayScale, DepthStencilState depth)
+    {
+        _sceneTargets.BindTemporal();
+        _physicalSky.DrawScene(frame.View, PristonDepth.InfiniteFar(frame.Projection), SkyFlash / displayScale, depth);
+        _stateCache.InvalidateDeviceState();
     }
 
     // The clouds' moving shadow for the surfaces while the realistic sky draws clouds.

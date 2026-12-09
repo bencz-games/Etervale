@@ -191,7 +191,7 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 | 4 | `LampShadows` | shadows on, lamps lit, rows to redraw | Cube faces of new lamp rows and one other row in turn. |
 | 5 | `SkyCapture` | fog on, sky visible, sky changed | Four 32-px tiles of the dome for the fog colour. |
 | 6 | `Environment` | IBL on, every 250 ms | Six dome faces, SH irradiance, octahedral map, prefiltered atlas. |
-| 7 | `Sky` | always | Dome layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. |
+| 7 | `Sky` | always | Domes: their layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. Realistic sky: `SkyScene` straight into the scene's colour and motion, after the pre-pass's AO (between 9 and 10) only where no surface wrote a depth, else over the whole target. |
 | 8 | `Prepass` | no MSAA, not `Overdraw` | Depth, linear depth, normals (smoothness in alpha), motion of opaque surfaces and cut-outs. |
 | 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | GTAO and contact shadows at half resolution, blur. |
 | 10 | `LightCulling` | any local light | 16x16 tile masks (depth-bounded after the pre-pass). |
@@ -218,7 +218,7 @@ and lamps at full.
 
 | Target | Format | Notes |
 |---|---|---|
-| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite`. |
+| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite` or the realistic sky's `SkyScene`. |
 | Motion | HalfVector4 | TAA only: uv motion, previous view depth, view depth (negative on cut-outs). |
 | Linear depth, normals | R32F, RGBA8 | Pre-pass only; `SceneLinearDepth` exposes the depth to effects (null without pre-pass). |
 | Sky | sRGB codes in half floats | Dome layers with original blends, or the realistic sky, decoded into the scene. |
@@ -286,9 +286,13 @@ All light is photometric (`Lighting/PristonPhotometry.cs`, `PristonDayNightCycle
 
 With `realisticSky` on (`PristonRenderer.RealisticSky`), `PristonPhysicalSky` (`Shaders/Passes/Atmosphere.fx`) paints
 the sky instead of the painted domes over a game field outdoors (`FieldSky`, set by the game scene; the opening and the
-other screens keep their domes); the domes stay the classic sky. It writes display-referred sRGB into the same sky
-targets the domes use (`DrawPhysicalSky`), so the scene, the fog's sky capture and the image-based lighting take it as
-they took the domes.
+other screens keep their domes); the domes stay the classic sky. For the fog's sky capture and the image-based
+lighting it writes display-referred sRGB into the targets the domes use (`DrawPhysicalSky`, technique `Sky`, with an
+8-bit dither). For the scene it draws straight into the HDR colour and motion targets (`DrawSceneSky`, technique
+`SkyScene`: the same level over the display scale, brightened by a flash, the sky's motion marker and depth, no
+dither in half floats): after the depth pre-pass with a depth test (`PristonDepth.Read`, the full-screen triangle at
+the cleared depth), so only the pixels where the sky shows are shaded, and without the pre-pass over the whole target
+before the surfaces. The domes' sky target and `SkyComposite` are not used then.
 
 - Atmosphere (after Hillaire 2020): the transmittance table (256 x 64) and the multiple scattering table (32 x 32) are
   built once; the sky view (256 x 128, the sky's radiance around the viewer for the sun and the moon) every frame

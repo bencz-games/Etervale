@@ -199,14 +199,30 @@ public sealed class PristonPhysicalSky : IDisposable
     // Paints the sky of a view (its translation ignored) into the bound target's viewport.
     public void Draw(Matrix view, Matrix projection)
     {
+        Prepare(view, projection);
+        _effect.CurrentTechnique = _effect.Techniques["Sky"];
+        _device.BlendState = BlendState.Opaque;
+        _triangle.Draw(_effect, DepthStencilState.None);
+    }
+
+    // The sky in the bound HDR scene targets (colour and, when bound, motion), at the scene's level: sceneScale takes the
+    // shown level to it (Atmosphere.fx SceneSky). depth: PristonDepth.Read draws only where no surface wrote a depth.
+    public void DrawScene(Matrix view, Matrix projection, float sceneScale, DepthStencilState depth)
+    {
+        Prepare(view, projection);
+        Set("SceneSky", new Vector4(sceneScale, 0f, 0f, 0f));
+        _effect.CurrentTechnique = _effect.Techniques["SkyScene"];
+        _device.BlendState = BlendState.Opaque;
+        _triangle.Draw(_effect, depth);
+    }
+
+    private void Prepare(Matrix view, Matrix projection)
+    {
         view.Translation = Vector3.Zero;
         Set("InverseViewProjection", Matrix.Invert(view * projection));
         Set("CloudMap", CloudsDrawn ? _clouds : null);
         Set("CloudMapSize", CloudsDrawn ? new Vector4(_clouds.Width, _clouds.Height, 0f, 0f) : Vector4.One);
         Set("CloudShadowArea", new Vector4(CloudShadowExtent, _overcast, 0f, CloudsDrawn ? 1f : 0f));
-        _effect.CurrentTechnique = _effect.Techniques["Sky"];
-        _device.BlendState = BlendState.Opaque;
-        _triangle.Draw(_effect, DepthStencilState.None);
     }
 
     private void Constants(in PristonSkyInputs inputs)

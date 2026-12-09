@@ -667,8 +667,16 @@ public sealed partial class PristonRenderer : IDisposable
             frame = frame with { Environment = new PristonEnvironmentFrame(null, null, _environment.BrdfLut) };
         }
 
-        Profiler.Begin(RenderSection.Sky);
-        if (skyVisible)
+        // The realistic sky draws straight into the scene: after the pre-pass, only where it left no surface, or before the
+        // surfaces over the whole target without one. The domes compose in their own target and fill the scene.
+        var sceneSky = skyVisible && PhysicalSkyShown;
+        var skyAfterPrepass = sceneSky && _sceneTargets.Prepass;
+        if (!skyAfterPrepass)
+        {
+            Profiler.Begin(RenderSection.Sky);
+        }
+
+        if (skyVisible && !sceneSky)
         {
             _sceneTargets.BeginSky(SkyColor);
             _stateCache.InvalidateDeviceState();
@@ -678,7 +686,7 @@ public sealed partial class PristonRenderer : IDisposable
             var skyProjection = PristonDepth.InfiniteFar(frame.Projection);
             _shaders.ApplyFrame(CreateSkyFrame(frame, skyView, skyProjection, skyPosition));
             _stateCache.SetDepthStencilState(DepthStencilState.None);
-            skyBatchCount = DrawPhysicalSky(skyView, skyProjection) ? 0 : DrawSkyLayers(
+            skyBatchCount = DrawSkyLayers(
                 SkyProfileNow,
                 ref staticBatches,
                 ref dynamicBatches,
@@ -691,8 +699,20 @@ public sealed partial class PristonRenderer : IDisposable
                 ref visibleStaticMeshDiagnostics);
         }
 
-        _sceneTargets.Fill(skyVisible, displayScale / SkyFlash, skyRadiance * SkyFlash);
-        Profiler.End(RenderSection.Sky);
+        _sceneTargets.BeginScene();
+        if (!sceneSky)
+        {
+            _sceneTargets.Fill(skyVisible, displayScale / SkyFlash, skyRadiance * SkyFlash);
+        }
+        else if (!skyAfterPrepass)
+        {
+            DrawSceneSky(frame, displayScale, DepthStencilState.None);
+        }
+
+        if (!skyAfterPrepass)
+        {
+            Profiler.End(RenderSection.Sky);
+        }
 
         _stateCache.InvalidateDeviceState();
         _stateCache.SetDepthStencilState(PristonDepth.Write);
@@ -720,6 +740,13 @@ public sealed partial class PristonRenderer : IDisposable
                 var strength = new Vector2(_ambientOcclusion ? 1f : 0f, contact ? 1f : 0f);
                 frame = frame with { Shadows = frame.Shadows with { Occlusion = occlusion, OcclusionStrength = strength } };
                 _shaders.ApplyFrame(frame);
+            }
+
+            if (skyAfterPrepass)
+            {
+                Profiler.Begin(RenderSection.Sky);
+                DrawSceneSky(frame, displayScale, PristonDepth.Read);
+                Profiler.End(RenderSection.Sky);
             }
 
             _sceneTargets.Bind();
