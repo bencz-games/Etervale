@@ -663,6 +663,11 @@ float Hash13(float3 p)
 // Stars: one in a share of the cells of the turning sky, twinkling, brighter few; the Milky Way a faint band.
 float3 Stars(float3 direction)
 {
+    if (Night.x <= 0.0)
+    {
+        return 0.0;
+    }
+
     float turn = Night.y;
     float3 d = float3(direction.x * cos(turn) - direction.z * sin(turn), direction.y, direction.x * sin(turn) + direction.z * cos(turn));
     float3 scaled = d * 180.0;
@@ -821,23 +826,33 @@ float3 SkyShown(FullscreenOut i)
     // (and an overcast sky without drawn clouds) hides it, and the light it sends through the cloud is the cloud's own
     // forward scattering.
     // The stars and the moon outshine a dark cloud's share of them too: a cloud with a body hides them.
+    // Below the horizon (above 0) the space and the sun add nothing, so neither is computed there.
     float behind = smoothstep(0.5, 0.95, clouds.a);
-    float3 space = (Stars(direction) + Aurora(direction) + Moon(direction)) * behind + Night.z * (1.0 + 3.0 * pow(1.0 - saturate(direction.y), 4.0));
-    float3 colour = sky + space * TransmittanceToSpace(ObserverPosition(), direction) * above;
+    float3 colour = sky;
+    [branch]
+    if (above > 0.0)
+    {
+        float3 space = (Stars(direction) + Aurora(direction) + Moon(direction)) * behind + Night.z * (1.0 + 3.0 * pow(1.0 - saturate(direction.y), 4.0));
+        if (any(space > 0.0))
+        {
+            colour += space * TransmittanceToSpace(ObserverPosition(), direction) * above;
+        }
 
-    // The sun: a limb-darkened disc with a soft edge and the aureole the air and the haze scatter around it, both
-    // behind the clouds and dimmed once by the air toward the sun. A haze (the morning mist) veils the disc and widens
-    // the glow, so the sun shows as a soft bright patch through it.
-    float haze = saturate(CloudOffset.z);
-    float angle = acos(clamp(dot(direction, ToSun.xyz), -1.0, 1.0));
-    float veiled = smoothstep(0.6, 0.97, clouds.a) * cirrus.a * saturate(1.0 - CloudShadowArea.y * 1.5);
-    float3 sunLight = ToSun.w * TransmittanceToSpace(ObserverPosition(), ToSun.xyz) * veiled * above;
-    float edge = saturate((SunRadius - angle) / (SunRadius * 0.15));
-    float centre = saturate(1.0 - angle / SunRadius);
-    float disc = SunDiscRadiance * edge * (0.45 + 0.55 * sqrt(centre)) * lerp(1.0, SunThroughMist, haze);
-    float aureole = SunAureole * (exp(-angle * SunGlowTight) + 0.25 * exp(-angle * lerp(SunGlowWide, SunGlowMist, haze)))
-        * (1.0 + 3.0 * haze);
-    colour += sunLight * (disc + aureole);
+        // The sun: a limb-darkened disc with a soft edge and the aureole the air and the haze scatter around it, both
+        // behind the clouds and dimmed once by the air toward the sun. A haze (the morning mist) veils the disc and
+        // widens the glow, so the sun shows as a soft bright patch through it.
+        float haze = saturate(CloudOffset.z);
+        float angle = acos(clamp(dot(direction, ToSun.xyz), -1.0, 1.0));
+        float veiled = smoothstep(0.6, 0.97, clouds.a) * cirrus.a * saturate(1.0 - CloudShadowArea.y * 1.5);
+        float3 sunLight = ToSun.w * TransmittanceToSpace(ObserverPosition(), ToSun.xyz) * veiled * above;
+        float edge = saturate((SunRadius - angle) / (SunRadius * 0.15));
+        float centre = saturate(1.0 - angle / SunRadius);
+        float disc = SunDiscRadiance * edge * (0.45 + 0.55 * sqrt(centre)) * lerp(1.0, SunThroughMist, haze);
+        float aureole = SunAureole * (exp(-angle * SunGlowTight) + 0.25 * exp(-angle * lerp(SunGlowWide, SunGlowMist, haze)))
+            * (1.0 + 3.0 * haze);
+        colour += sunLight * (disc + aureole);
+    }
+
     colour = colour * cirrus.a + cirrus.rgb;
     if (CloudShadowArea.w > 0.5 && direction.y > 0.0)
     {
@@ -847,8 +862,8 @@ float3 SkyShown(FullscreenOut i)
     }
 
     // Under a closing sky the deck reaches the horizon: the band below the clouds' hemisphere takes the deck of its
-    // azimuth instead of the clear sky's glow.
-    if (CloudShadowArea.w > 0.5 && direction.y <= 0.004)
+    // azimuth instead of the clear sky's glow (nothing to read while the deck is open).
+    if (CloudShadowArea.w > 0.5 && direction.y <= 0.004 && DeckClosure() > 0.0)
     {
         float4 edge = SmoothClouds(CloudUv(normalize(float3(direction.x, 0.01, direction.z))));
         colour = lerp(colour, colour * edge.a + edge.rgb, DeckClosure());
