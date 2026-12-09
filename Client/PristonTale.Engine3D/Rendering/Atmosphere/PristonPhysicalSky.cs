@@ -61,6 +61,9 @@ public sealed class PristonPhysicalSky : IDisposable
     // texel, and the texels updating in turn showed as a lattice of blinking dots over the clouds (the sky's grain). The history is moved with the clouds
     // each march (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
     private const float CloudHistory = 0.97f;
+    // A new sky starts from one march of each texel: until a texel holds 1 / (1 - CloudHistory) marches, each march takes
+    // the share of a plain average (1 / (n + 1) after n), so the start's jitter fades as fast as an average allows
+    // (about fifteen marches a texel after one second) instead of lingering as a lattice over the clouds.
     // The cloud offset wraps at this tile (km, the coverage pattern's); a motion beyond LargestCloudMotion between marches
     // is a jump.
     public const float CloudOffsetTile = 60f;
@@ -83,6 +86,7 @@ public sealed class PristonPhysicalSky : IDisposable
     private readonly RenderTarget2D _skyView;
     private readonly RenderTarget2D _cloudShadow;
     private readonly Texture3D _noise;
+    private readonly Texture2D _coverage;
     private RenderTarget2D _clouds;
     private RenderTarget2D _cloudsHistory;
     private RenderTarget2D _cloudsUpdate;
@@ -91,6 +95,7 @@ public sealed class PristonPhysicalSky : IDisposable
     private float _overcast;
     private bool _cloudsValid;
     private int _marches;
+    private int _marchesSinceNewSky;
     private readonly FixedRateRefreshScheduler _march = new();
     private bool _skyViewBuilt;
     private Vector3 _skyViewSun;
@@ -109,7 +114,10 @@ public sealed class PristonPhysicalSky : IDisposable
         _cloudShadow = new RenderTarget2D(device, CloudShadowSize, CloudShadowSize, false, SurfaceFormat.Color, DepthFormat.None, 0,
             RenderTargetUsage.PreserveContents);
         _noise = new Texture3D(device, PristonCloudNoise.Size, PristonCloudNoise.Size, PristonCloudNoise.Size, false, SurfaceFormat.HalfVector4);
-        _noise.SetData(PristonCloudNoise.Generate());
+        var noise = PristonCloudNoise.Generate();
+        _noise.SetData(noise);
+        _coverage = new Texture2D(device, PristonCloudNoise.Size, PristonCloudNoise.Size, false, SurfaceFormat.HalfSingle);
+        _coverage.SetData(PristonCloudNoise.Coverage(noise));
     }
 
     // The clouds' transmittance toward the sun over CloudShadowExtent km around the camera, and how surfaces read it
@@ -159,6 +167,7 @@ public sealed class PristonPhysicalSky : IDisposable
         Set("SkyViewLight", new Vector4(exposure, 0f, 0f, 0f));
         Set("SkyViewLut", _skyView);
         Set("CloudNoise", _noise);
+        Set("CoverageMap", _coverage);
 
         // The hemisphere's texels around the horizon (four times as many up to the zenith's share of the height).
         var size = inputs.Quality switch
@@ -211,8 +220,10 @@ public sealed class PristonPhysicalSky : IDisposable
         for (var phase = 0; phase < phases; phase++)
         {
             var turn = _cloudsValid ? _marches % 4 : phase;
+            var held = 1 + _marchesSinceNewSky / 4;
+            var weight = _cloudsValid ? MathF.Max(1f / (held + 1), 1f - CloudHistory) : 1f;
             (_clouds, _cloudsHistory) = (_cloudsHistory, _clouds);
-            Set("Clouds", new Vector4(inputs.Coverage, inputs.Density, _cloudsValid ? 1f - CloudHistory : 1f, _marches % 4096));
+            Set("Clouds", new Vector4(inputs.Coverage, inputs.Density, weight, _marches % 4096));
             Set("CloudMapSize", new Vector4(_clouds.Width, _clouds.Height, turn & 1, turn >> 1));
             Pass(_cloudsUpdate, "Clouds");
             Set("CloudUpdate", _cloudsUpdate);
@@ -220,6 +231,7 @@ public sealed class PristonPhysicalSky : IDisposable
             Pass(_clouds, "CloudMerge");
         }
 
+        _marchesSinceNewSky = _cloudsValid ? Math.Min(_marchesSinceNewSky + 1, 4 * (int)(1f / (1f - CloudHistory))) : 0;
         _cloudsValid = true;
 
         Pass(_cloudShadow, "CloudShadow");
@@ -298,6 +310,7 @@ public sealed class PristonPhysicalSky : IDisposable
         _skyView.Dispose();
         _cloudShadow.Dispose();
         _noise.Dispose();
+        _coverage.Dispose();
         _clouds?.Dispose();
         _cloudsHistory?.Dispose();
         _cloudsUpdate?.Dispose();

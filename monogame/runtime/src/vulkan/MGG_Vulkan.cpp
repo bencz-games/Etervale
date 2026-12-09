@@ -749,7 +749,7 @@ static VkFormat ToVkFormat(MGSurfaceFormat format)
 	case MGSurfaceFormat::Vector4:
 		return VK_FORMAT_R32G32B32A32_SFLOAT;
 	case MGSurfaceFormat::HalfSingle:
-		return VK_FORMAT_R32G32B32A32_SFLOAT;
+		return VK_FORMAT_R16_SFLOAT;	// Etervale fork (issues/021): one 16-bit float, as the framework sizes its texels
 	case MGSurfaceFormat::HalfVector2:
 		return VK_FORMAT_R16G16_SFLOAT;
 	case MGSurfaceFormat::HalfVector4:

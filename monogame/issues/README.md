@@ -32,3 +32,4 @@ upstream notes, in `../upstream/`.
 | 018 | [window-size-before-swapchain](018-window-size-before-swapchain.md) | framework |
 | 019 | [mono-pan](019-mono-pan.md) | runtime |
 | 020 | [array-parameter-copy](020-array-parameter-copy.md) | framework |
+| 021 | [half-single-format](021-half-single-format.md) | runtime |

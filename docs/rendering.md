@@ -322,7 +322,10 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
 - Cirrus: a few patches of fine fibres combed along the wind at 8 km, most of the sky left clear, under a clear sky
   and fading as the clouds gather.
 - Volumetric clouds (`cloudQuality`; after Schneider's Nubis): a cumulus layer from 1.5 to 4 km in a 64^3 half-float
-  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail) under a broad coverage pattern; the
+  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail) under a broad coverage pattern (one
+  slice of the volume's shape channel, baked into a 64^2 `HalfSingle` texture so a step reads it with one 2D fetch;
+  where the height profile cannot reach the coverage's threshold the step skips the shape noise, since the density is
+  zero there); the
   coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes further in rain,
   where a stratus deck fills the layer's lower half and the denser clouds go dark below. Single scattering with the
   powder effect, a diffuse multiple-scattering term that keeps a deck's base grey, and the sky's light; a strike lights the clouds from inside on its side of the sky (`PristonWeather.FlashAzimuth`, added
@@ -331,7 +334,9 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
   down the height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each
   2x2 block in turn each march, blended 3 % into its history (`CloudHistory` keeps 97 %): a texel waits four marches at
   most and the march's step jitter averages over about 130 marches (about two seconds at 60), so it leaves no grain:
-  with 10 % each update's jitter stayed in its texel and the texels updating in turn blinked as a lattice of dots. The clouds march, and their shadow redraws, at most 60 times a
+  with 10 % each update's jitter stayed in its texel and the texels updating in turn blinked as a lattice of dots. A
+  new sky (start, warp, quality change) fills each texel with one march and then takes a plain average (the n-th march
+  of a texel weighs 1 / (n + 1)) until the weight reaches 3 %, so its start leaves no lattice either. The clouds march, and their shadow redraws, at most 60 times a
   second (`CloudMarchRate`, through the sun shadow's `FixedRateRefreshScheduler`), so a faster frame rate costs no more
   cloud work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is
   read where the cloud at a texel's direction (a third of the way up the layer) was seen at the last one, moved by the

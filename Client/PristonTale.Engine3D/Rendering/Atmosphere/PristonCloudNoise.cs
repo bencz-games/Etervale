@@ -9,6 +9,8 @@ namespace PristonTale.Engine3D.Rendering.Atmosphere;
 public static class PristonCloudNoise
 {
     public const int Size = 64;
+    // The volume's v coordinate (its y texels) the clouds' coverage pattern reads (Atmosphere.fx CoverageAt).
+    public const float CoverageSlice = 0.37f;
 
     public static HalfVector4[] Generate(int size = Size)
     {
@@ -47,6 +49,31 @@ public static class PristonCloudNoise
             var at = texel * 4;
             texels[texel] = new HalfVector4((values[at] - least[0]) / span[0], (values[at + 1] - least[1]) / span[1],
                 (values[at + 2] - least[2]) / span[2], (values[at + 3] - least[3]) / span[3]);
+        }
+
+        return texels;
+    }
+
+    // The coverage pattern as a 2D texture (u, w of the volume): the R channel at CoverageSlice, taken between the two
+    // texel rows around it with the weight Atmosphere.fx SmoothNoise gives that coordinate, so one 2D fetch reads what a
+    // fetch of the volume read (to the filter's weight precision).
+    public static HalfSingle[] Coverage(HalfVector4[] volume, int size = Size)
+    {
+        var p = CoverageSlice * size + 0.5f;
+        var cell = MathF.Floor(p);
+        var f = p - cell;
+        f = f * f * (3f - 2f * f);
+        var lower = ((int)cell - 1 + size) % size;
+        var upper = (int)cell % size;
+        var texels = new HalfSingle[size * size];
+        for (var w = 0; w < size; w++)
+        {
+            for (var u = 0; u < size; u++)
+            {
+                var below = volume[(w * size + lower) * size + u].ToVector4().X;
+                var above = volume[(w * size + upper) * size + u].ToVector4().X;
+                texels[w * size + u] = new HalfSingle(below + (above - below) * f);
+            }
         }
 
         return texels;

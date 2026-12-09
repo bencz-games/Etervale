@@ -55,6 +55,12 @@ SamplerState CloudMapSampler : register(s4) = sampler_state
 {
     Texture = (CloudMap); MinFilter = Linear; MagFilter = Linear; MipFilter = Point; AddressU = Wrap; AddressV = Clamp;
 };
+// The coverage pattern: the noise volume's R at its coverage slice (PristonCloudNoise.Coverage).
+Texture2D<float4> CoverageMap : register(t6);
+SamplerState CoverageSampler : register(s6) = sampler_state
+{
+    Texture = (CoverageMap); MinFilter = Linear; MagFilter = Linear; MipFilter = Point; AddressU = Wrap; AddressV = Wrap;
+};
 
 // Earth's atmosphere (clear day).
 static const float BottomRadius = 6360.0;
@@ -398,10 +404,20 @@ float Fbm(float4 noise)
     return noise.g * 0.625 + noise.b * 0.25 + noise.a * 0.125;
 }
 
+// The coverage pattern read with SmoothNoise's easing in two dimensions.
+float SmoothCoverage(float2 uv)
+{
+    float2 p = uv * CloudNoiseCells + 0.5;
+    float2 cell = floor(p);
+    float2 f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    return CoverageMap.SampleLevel(CoverageSampler, (cell + f - 0.5) / CloudNoiseCells, 0).r;
+}
+
 // Coverage at a horizontal position: the weather's, varied by a broad pattern so clear and clouded regions alternate.
 float CoverageAt(float2 position)
 {
-    float pattern = SmoothNoise(float3(position.x, 0.37 * CloudCoverageTile, position.y) / CloudCoverageTile).r;
+    float pattern = SmoothCoverage(position / CloudCoverageTile);
     return saturate(Clouds.x + (pattern - 0.5) * 0.7);
 }
 
@@ -422,6 +438,13 @@ float CloudDensityAt(float3 position, float height, float detail)
     }
 
     float profile = saturate(height * 5.0) * saturate((1.0 - height) * (1.0 + 2.0 * (1.0 - local)));
+    // The shape below never exceeds the profile (the remapped noise is at most 1) and the density needs it above
+    // 1 - local, so there the cumulus is empty without reading the noise.
+    if (profile <= 1.0 - local)
+    {
+        return stratus;
+    }
+
     float4 shapeNoise = SmoothNoise(position / CloudNoiseTile);
     float fbm = Fbm(shapeNoise);
     float shape = CloudRemap(shapeNoise.r, fbm - 1.0, 1.0, 0.0, 1.0) * profile;
