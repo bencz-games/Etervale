@@ -426,6 +426,9 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
     private const float WarpCorrection = 200f;
     private float _pendingWarpDelay;
 
+    // CPU time of the screen's steps for the render statistics.
+    public GameplayFrameTimes Times { get; } = new();
+
     public void Update(GameTime gameTime)
     {
         _npcAudio?.Update();
@@ -451,9 +454,13 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
             InvalidateGround();
         }
         _skillClockMs = gameTime.TotalGameTime.TotalMilliseconds;
+        var started = GameplayFrameTimes.Begin();
         DrainPresence(frameDt);
+        Times.End(GameplaySection.Presence, started);
         KeepOnFloor(frameDt);
+        started = GameplayFrameTimes.Begin();
         UpdateSkills(gameTime);
+        Times.End(GameplaySection.Skills, started);
         UpdateItemEffects(frameDt);
         ApplyPositionCorrection(frameDt);
         UpdatePlayerInput(gameTime);

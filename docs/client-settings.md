@@ -188,13 +188,18 @@ Reference GPU frame totals, measured with `--benchmark-render` at 1920x1080 on a
 the lamp-lit street at night, cascades refreshed at 60 Hz: Low about 2.6 ms (day) and 3.4 ms (night; FXAA would add
 about 0.7 ms), Medium about 3.6 ms and 4.8 ms, High about 5.7 ms and 5.7 ms; Ultra costs High plus the every-frame
 cascades and the reflections. At 60 frames per second or less every frame refreshes the cascades (about 1 ms more on
-High). Re-measure after renderer changes; see [testing.md](testing.md) for the benchmark arguments.
+High). These totals predate the benchmark's `GpuTotalMs`: they leave out the post chain (about 2.4 ms on High) and the
+physical sky and clouds, which the benchmark did not draw then. Re-measure after renderer changes; see
+[testing.md](testing.md) for the benchmark arguments.
 
 ## Debug keys (not saved)
 
 Anywhere, `F9` shows or hides the diagnostics at the top left, as the original's debug display
-(`GameClient.Diagnostics`: the frame rate and timing and the screen's status); the window title stays "Etervale". In the
-gameplay screen (`GameplayScreen.UpdateDebugKeys`): `Ctrl+F3` adds the render statistics to those diagnostics, `Ctrl+F5`
+(`GameClient.Diagnostics`: the frame rate and timing, the garbage collections of each generation and their pause since
+the last sample, and the screen's status); the window title stays "Etervale". In the gameplay screen
+(`GameplayScreen.UpdateDebugKeys`): `Ctrl+F3` adds the render statistics to those diagnostics, with the smoothed CPU
+milliseconds of the screen's steps (`GameplayFrameTimes`: scene update, presence, skills, HUD update, scene draw, HUD
+draw, target portrait), `Ctrl+F5`
 toggles the renderer's shadows, `Ctrl+F10` cycles `debugView`, `,` and `.` move the time of day by one hour, `P` pauses
 or resumes the day cycle. These change the live renderer only; the file keeps its values.
 

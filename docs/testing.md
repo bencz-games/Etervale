@@ -237,12 +237,15 @@ when reading those assets is authorized. GPU probes:
 - The JSON report holds frame, update, draw and present times; CPU time per render section (`CpuSectionsMs`); GPU time
   per pass from Vulkan timestamps (`GpuSectionsMs`, through the fork's `GpuTimestampPool`; `GpuTimestamps` is false when
   the device lacks them, and a frame that begins inside a render pass stays untimed); and the cost of each incremental
-  stage-upload step (`StreamingUploadSteps`). `EffectiveMultiSampleCount` is the HDR scene target's sample count.
+  stage-upload step (`StreamingUploadSteps`). `EffectiveMultiSampleCount` is the HDR scene target's sample count. Each
+  run also holds `GpuTotalMs` (`Frame` plus `Compose`, the frame's whole GPU work) and `Gc` (collections of each
+  generation and their total pause during the run). The renderer shows the field's physical sky and clouds, as a
+  field does in game (`FieldSky`).
 - Section means count only frames in which the section ran. Inside `Frame`: `SunShadow` (cascades refreshed that
   frame), `LampShadows`, `Prepass`, `AmbientOcclusion` (GTAO, contact shadows, blur), `LightCulling`, `Environment`
-  (sky cube faces, prefiltering, irradiance; four times a second), `Reflections`, `Volumetric`. Outside `Frame` (post
-  chain): `Temporal`, `Exposure`, `Bloom`, `DisplayTransform` (exposure, display transform, grade), `PostAntiAliasing`
-  (FXAA or SMAA). `SkyCapture` is the atmospheric fog's sky copy; `SkyCaptureRefreshes` counts its redraws.
+  (sky cube faces, prefiltering, irradiance; four times a second), `Reflections`, `Volumetric`, `SkyUpdate` (the physical
+  sky's tables, cloud march and cloud shadow). Outside `Frame`, `Compose` (the post chain) holds `Temporal`, `Exposure`,
+  `Bloom`, `DisplayTransform` (exposure, display transform, grade) and `PostAntiAliasing` (FXAA or SMAA). `SkyCapture` is the atmospheric fog's sky copy; `SkyCaptureRefreshes` counts its redraws.
 
 ```bash
 dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --verify-shaders Client/PristonTale/bin/Release/net10.0/Content

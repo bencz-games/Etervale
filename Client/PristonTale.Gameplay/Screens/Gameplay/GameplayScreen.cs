@@ -133,9 +133,14 @@ public sealed class GameplayScreen : GameScreen
                    $"Draw {stats.DrawCalls} | Pose {poses.Posed}/{poses.Posed + poses.Reused} | " +
                    $"Shadow S{(stats.SunShadowUpdated ? 1 : 0)}/L{stats.LampShadowMapsUpdated}/D{stats.ShadowDrawCalls} | " +
                    $"Vis {stats.VisibleBatches}/{stats.TotalBatches} | Tri {stats.Triangles} | State {stats.StateChanges} | " +
-                   $"View {_scene.RenderDebugView}";
+                   $"View {_scene.RenderDebugView}" + TimesText(_scene.Times);
         }
     }
+
+    private static string TimesText(GameplayFrameTimes times) =>
+        $"\nCPU ms: scene {times[GameplaySection.Scene]:F2} (presence {times[GameplaySection.Presence]:F2}, skills {times[GameplaySection.Skills]:F2})"
+        + $" | hud {times[GameplaySection.Hud]:F2} | draw {times[GameplaySection.SceneDraw]:F2} | hud draw {times[GameplaySection.HudDraw]:F2}"
+        + $" | portrait {times[GameplaySection.Portrait]:F2}";
 
     public override void Update(GameTime gameTime)
     {
@@ -162,7 +167,9 @@ public sealed class GameplayScreen : GameScreen
         _hud.PlayerActing = _scene.PlayerActing;
         _hud.PlayerActionStarts = _scene.PlayerActionStarts;
         _hud.RestartOffer = _scene.RestartOffer;
+        var started = GameplayFrameTimes.Begin();
         _hud.Update(_scene.Owner);
+        _scene.Times.End(GameplaySection.Hud, started);
         _scene.PointerCaptured = _hud.PointerCaptured;
         _scene.MovementLocked = _hud.HoldsPlayer;
         _scene.KeyboardCaptured = _hud.KeyboardCaptured;
@@ -180,7 +187,9 @@ public sealed class GameplayScreen : GameScreen
             UpdateMotionKeys();
             UpdateDebugKeys();
         }
+        started = GameplayFrameTimes.Begin();
         _scene.Update(gameTime);
+        _scene.Times.End(GameplaySection.Scene, started);
         _hud.TargetId = _scene.SelectedTargetId;
         _hud.HelperPet = _scene.SelfHelperPet();
         _hud.HoveredId = _scene.HoveredTargetId;
@@ -191,12 +200,18 @@ public sealed class GameplayScreen : GameScreen
 
     public override void Draw()
     {
+        var started = GameplayFrameTimes.Begin();
         _hud.RenderPortrait();
+        _scene.Times.End(GameplaySection.Portrait, started);
         Context.GraphicsDevice.Clear(_scene.SkyColor);
+        started = GameplayFrameTimes.Begin();
         _scene.Draw();
+        _scene.Times.End(GameplaySection.SceneDraw, started);
         _scene.CollectGroundLabels(_groundLabels);
+        started = GameplayFrameTimes.Begin();
         _scene.DrawCombatText(Context.SpriteBatch, Context.Font);
         _hud.Draw();
+        _scene.Times.End(GameplaySection.HudDraw, started);
     }
 
     private void UpdateMotionKeys()

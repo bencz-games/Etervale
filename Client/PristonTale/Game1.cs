@@ -124,8 +124,11 @@ public class Game1 : Game
         _timing.RecordUpdate(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated);
     }
 
-    // The frame timing and the screen's status for the diagnostics F9 shows (the original's debug display); the window
-    // title stays the game's name. Sampled only while shown.
+    // The collections at the last diagnostics sample.
+    private GcActivity _gcSampled = GcActivity.Now();
+
+    // The frame timing, the collections since the last sample and the screen's status for the diagnostics F9 shows (the
+    // original's debug display); the window title stays the game's name. Sampled only while shown.
     private void UpdateDiagnostics()
     {
         if (!_client.DiagnosticsShown || !_timing.TrySample(Stopwatch.GetTimestamp(), out var sample))
@@ -133,11 +136,15 @@ public class Game1 : Game
             return;
         }
 
+        var gc = GcActivity.Now();
+        var collections = gc.Since(_gcSampled);
+        _gcSampled = gc;
+
         var limit = _presentation.Requested.FrameLimit(IsActive);
         var ceiling = limit == 0 ? "unlimited" : limit.ToString();
         _client.Diagnostics = $"FPS {sample.FramesPerSecond:F0} (cap {ceiling}, VSync {(_presentation.VerticalSync ? "on" : "off")})"
             + $"\nframe p95/p99 {sample.FrameP95Ms:F1}/{sample.FrameP99Ms:F1} ms, work {sample.WorkP95Ms:F1} ms, present {sample.PresentP95Ms:F1} ms,"
-            + $" pacing {sample.PacingP95Ms:F1} ms, {sample.AllocatedBytesPerFrame / 1024:F1} KB/frame"
+            + $" pacing {sample.PacingP95Ms:F1} ms, {sample.AllocatedBytesPerFrame / 1024:F1} KB/frame, {collections}"
             + $"\n{GraphicsDevice.Viewport.Width}x{GraphicsDevice.Viewport.Height} | {_client.StatusText.Replace(" | ", "\n")}";
     }
 

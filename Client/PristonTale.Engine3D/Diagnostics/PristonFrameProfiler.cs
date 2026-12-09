@@ -30,7 +30,11 @@ public enum RenderSection
     LightCulling,
     Environment,
     Reflections,
-    Volumetric
+    Volumetric,
+    // The post chain (ComposeScene), after Frame closes; Frame plus Compose is the frame's GPU work.
+    Compose,
+    // The physical sky's tables, cloud march and cloud shadow before the sky draws.
+    SkyUpdate
 }
 
 // Per-section CPU time of every frame and, once enabled, GPU time from Vulkan timestamps written into the frame's own

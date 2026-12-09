@@ -644,8 +644,10 @@ public sealed partial class PristonRenderer : IDisposable
         var skyPosition = new Vector3(0f, MathF.Min(camera.Position.Y, SkyCameraCeiling) / SkyCameraHeightDivisor, 0f);
         if (skyVisible)
         {
+            Profiler.Begin(RenderSection.SkyUpdate);
             UpdatePhysicalSky(camera.Position, displayScale);
             frame = frame with { CloudShadow = CloudShadowFrame() };
+            Profiler.End(RenderSection.SkyUpdate);
         }
 
         frame = frame with { FogSky = PrepareFogSky(frame, skyVisible, skyPosition) };
@@ -853,7 +855,9 @@ public sealed partial class PristonRenderer : IDisposable
             default,
             _lastDeltaSeconds,
             DebugView == PristonDebugView.ExposureFalseColour);
+        Profiler.Begin(RenderSection.Compose);
         _sceneTargets.Compose(postFrame, _temporalFrame, Profiler);
+        Profiler.End(RenderSection.Compose);
         _stateCache.InvalidateDeviceState();
         _motionFrame++;
     }

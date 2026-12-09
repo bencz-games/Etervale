@@ -41,7 +41,8 @@ internal sealed class RenderBenchmarkProbe : Game
     private sealed record RunResult(int Run, int Frames, double Seconds, double Fps, Distribution IntervalMs,
         Distribution UpdateMs, Distribution DrawMs, Distribution PresentMs, double AllocatedBytesPerFrame,
         int SunShadowUpdates, int LampShadowMapUpdates, long ShadowDrawCalls, PristonRenderStats LastFrame,
-        Dictionary<string, double> CpuSectionsMs, Dictionary<string, double> GpuSectionsMs, int GpuResultsMissed);
+        Dictionary<string, double> CpuSectionsMs, Dictionary<string, double> GpuSectionsMs, int GpuResultsMissed,
+        double GpuTotalMs, GcActivity Gc);
     private sealed record PreparedActor(PristonActor Actor, Matrix World, MotionCode Motion);
     private sealed record PreparedScene(PristonStage Stage, PristonModel[] Models, Vector3 Focus, PreparedActor[] Actors);
 
@@ -75,6 +76,7 @@ internal sealed class RenderBenchmarkProbe : Game
     private RenderStageHandle? _stage;
     private readonly Stopwatch _loadingTimeout = Stopwatch.StartNew();
     private long _runStart;
+    private GcActivity _gcStart = GcActivity.Now();
     private long _lastFrame;
     private long _updateStart;
     private long _updateBytes;
@@ -193,6 +195,7 @@ internal sealed class RenderBenchmarkProbe : Game
         _renderer = new PristonRenderer(GraphicsDevice, Content, presentation: _settings)
         {
             Sky = _sky,
+            FieldSky = true,
             DayLengthSeconds = 0
         };
         _gpuTimers = _renderer.Profiler.EnableGpuTimers(GraphicsDevice);
@@ -415,6 +418,7 @@ internal sealed class RenderBenchmarkProbe : Game
                 _lastFrame = now;
                 _measuring = true;
                 _renderer.Profiler.ResetAverages();
+                _gcStart = GcActivity.Now();
             }
 
             return;
@@ -461,10 +465,12 @@ internal sealed class RenderBenchmarkProbe : Game
             Summarize(static frame => frame.IntervalMs), Summarize(static frame => frame.UpdateMs),
             Summarize(static frame => frame.DrawMs), Summarize(static frame => frame.PresentMs), (double)bytes / _count,
             sunShadowUpdates, lampShadowMapUpdates, shadowDrawCalls, _renderer.LastFrameStats,
-            _renderer.Profiler.CpuMeans(), _renderer.Profiler.GpuMeans(), _renderer.Profiler.GpuResultsMissed);
+            _renderer.Profiler.CpuMeans(), _renderer.Profiler.GpuMeans(), _renderer.Profiler.GpuResultsMissed,
+            _renderer.Profiler.GpuMean(RenderSection.Frame) + _renderer.Profiler.GpuMean(RenderSection.Compose), GcActivity.Now().Since(_gcStart));
         _results.Add(result);
         Console.WriteLine($"RENDER {_field.Id} run={result.Run} FPS={result.Fps:F2}; frame p95/p99={result.IntervalMs.P95:F2}/{result.IntervalMs.P99:F2}ms; GPU={_gpu}");
-        Console.WriteLine($"RENDER gpu frame={_renderer.Profiler.GpuMean(RenderSection.Frame):F3}ms cpu frame={_renderer.Profiler.CpuMean(RenderSection.Frame):F3}ms");
+        Console.WriteLine($"RENDER gpu total={result.GpuTotalMs:F3}ms (frame {_renderer.Profiler.GpuMean(RenderSection.Frame):F3}, compose "
+            + $"{_renderer.Profiler.GpuMean(RenderSection.Compose):F3}) cpu frame={_renderer.Profiler.CpuMean(RenderSection.Frame):F3}ms; gc {result.Gc}");
         _count = 0;
         _measuring = false;
         _runStart = Stopwatch.GetTimestamp();
