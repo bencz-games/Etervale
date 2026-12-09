@@ -3,12 +3,13 @@
 // of the light every scattering order beyond the first adds and of the sky's radiance around the viewer, then the
 // volumetric clouds over the upper hemisphere and their shadow on the ground, and the sky itself: the sky view, the
 // sun's and the moon's discs, the stars and the Milky Way, the aurora, high cirrus, the clouds and a rainbow. Lengths
-// in km with the planet's centre at the origin and y up. The sky pass writes display-referred sRGB codes into the sky
-// targets the painted domes use (decoded by the scene with the same exposure), so the fog's capture and the image-based
-// lighting take the physical sky as they take the domes.
+// in km with the planet's centre at the origin and y up. Sky writes display-referred sRGB codes into the targets the
+// painted domes use for the fog's capture and the image-based lighting, so they take the physical sky as they take the
+// domes; SkyScene writes the same sky into the HDR scene, at its level.
 #include "../Core/Common.hlsli"
 #include "../Core/Color.hlsli"
 #include "../Core/Fullscreen.hlsli"
+#include "../Core/SceneSky.hlsli"
 
 cbuffer AtmosphereConstants : register(b0)
 {
@@ -23,7 +24,7 @@ cbuffer AtmosphereConstants : register(b0)
     float4 Flash;           // xyz toward the lightning, w its radiance
     float4 CloudShadowArea; // x extent (km), y overcast grey without clouds (0..1), z unused, w 1 while clouds draw
     float4 CloudMapSize;    // xy texels of the clouds' hemisphere, zw this frame's texel of each 2x2 block
-    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last march, zw unused
+    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last march, z its exposure ratio (now / then), w unused
     float4 SceneSky;        // x SkyScene's scale from the shown level to the HDR scene's (flash / display scale), yzw unused
     float4 SkyViewLight;    // x the sky view's scale from the exposure it was built at to this frame's, yzw unused
 };
@@ -100,7 +101,7 @@ static const float CloudDetailFar = 30.0;
 // (PristonPhysicalSky.SunCastsCloudShadows).
 static const float MoonLightsClouds = -0.02;
 static const float SunCastsCloudShadows = 0.05;
-// One texel of each 2x2 block marches each frame.
+// One texel of each 2x2 block marches each march.
 static const float CloudPhases = 4.0;
 // The height through the layer (0..1) at which the history follows the clouds' motion.
 static const float CloudReprojectionHeight = 0.35;
@@ -326,6 +327,9 @@ float3 LightScattering(Medium m, float3 position, float3 direction, float3 toLig
     return single * sunLight + m.Scattering * MultipleScattering(position, toLight);
 }
 
+// The sine of the sun's elevation (about 3 degrees) above which the sky view leaves out the moon's sky.
+static const float MoonSkyFades = 0.05;
+
 // The sky's radiance around the viewer for the sun and the moon at their light.
 float4 PS_SkyView(FullscreenOut i) : SV_Target0
 {
@@ -349,12 +353,13 @@ float4 PS_SkyView(FullscreenOut i) : SV_Target0
         float3 stepTransmittance = exp(-m.Extinction * dt);
         float3 integral = (1.0 - stepTransmittance) / max(m.Extinction, 1e-6);
         float3 light = LightScattering(m, p, direction, ToSun.xyz) * ToSun.w;
-        // With the sun above the horizon the moon's sky is under a ten-thousandth of the sun's, below the table's
-        // half-float precision.
+        // The moon's sky fades out as the sun climbs past the horizon, where it is already a fraction of a level of the
+        // sun's, and is left out above MoonSkyFades.
+        float moonShare = saturate(1.0 - ToSun.y / MoonSkyFades);
         [branch]
-        if (ToSun.y <= 0.0)
+        if (moonShare > 0.0)
         {
-            light += LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w;
+            light += LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w * moonShare;
         }
 
         radiance += throughput * light * integral;
@@ -648,6 +653,7 @@ float4 PS_CloudMerge(FullscreenOut i) : SV_Target0
     }
 
     float4 history = SmoothClouds(CloudUv(seen));
+    history.rgb *= CloudMotion.z;
     return marched ? lerp(history, CloudUpdate.Load(int3(texel / 2, 0)), Clouds.z) : history;
 }
 
@@ -923,20 +929,11 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
     return float4(display, 1.0);
 }
 
-struct SkySceneOut
-{
-    float4 Color : SV_Target0;
-    float4 Motion : SV_Target1;
-};
-
 // The scene's sky (PristonPhysicalSky.DrawScene) in half floats, so without the 8-bit dither, and the sky's motion
 // marker and depth for the temporal targets (discarded when they are not bound).
-SkySceneOut PS_SkyScene(FullscreenOut i)
+SceneOut PS_SkyScene(FullscreenOut i)
 {
-    SkySceneOut o;
-    o.Color = float4(min(SkyShown(i) * SceneSky.x, HdrCap), 1.0);
-    o.Motion = float4(SkyMotionMarker, SkyMotionMarker, SkyDepth, SkyDepth);
-    return o;
+    return SkyFill(SkyShown(i) * SceneSky.x);
 }
 
 technique Transmittance { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Transmittance(); } }

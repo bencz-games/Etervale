@@ -134,6 +134,29 @@ internal static class PhotorealTests
         var after = Vector4.Transform(point, jittered);
         Assert.Near(before.X / before.W + offset.X, after.X / after.W, 1e-5f);
         Assert.Near(before.Y / before.W + offset.Y, after.Y / after.W, 1e-5f);
+
+        // The reconstruction weights are the per-pixel Gaussian of each neighbour's offset from the jittered sample.
+        var weights = new Vector4[3];
+        var shifted = new Vector2(0.3f, -0.2f);
+        PristonTemporalAntiAliasing.ReconstructionWeights(shifted, weights);
+        Vector2[] neighbours = [new(0, 0), new(-1, 0), new(1, 0), new(0, -1), new(0, 1), new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)];
+        var total = 0f;
+        Span<float> expected = stackalloc float[9];
+        for (var k = 0; k < 9; k++)
+        {
+            expected[k] = MathF.Exp(-PristonTemporalAntiAliasing.FilterSharpness * (neighbours[k] - shifted).LengthSquared());
+            total += expected[k];
+        }
+
+        float[] packed = [weights[0].X, weights[0].Y, weights[0].Z, weights[0].W, weights[1].X, weights[1].Y, weights[1].Z, weights[1].W, weights[2].X];
+        for (var k = 0; k < 9; k++)
+        {
+            Assert.Near(expected[k] / total, packed[k], 1e-6f);
+        }
+
+        PristonTemporalAntiAliasing.ReconstructionWeights(Vector2.Zero, weights);
+        Assert.True(weights[0].Y == weights[0].Z && weights[0].Z == weights[0].W && weights[0].W == weights[1].X
+            && weights[0].X > weights[0].Y && weights[1].Y == weights[2].X, "an unjittered reconstruction is not centred and symmetric");
         return Task.CompletedTask;
     }
 

@@ -16,7 +16,8 @@ that many. The image holds an eighth of the data the shader expects, spread over
 ## Change
 
 `HalfSingle` maps to `VK_FORMAT_R16_SFLOAT`, whose sampling, linear filtering, colour attachment and blending Vulkan
-requires of every device.
+requires of every device. The interface version (`MGVK_ETERVALE_RUNTIME_VERSION`, `MGG.EtervaleRuntimeVersion`) rises
+to 8, so a runtime built before the change stops the framework at start instead of drawing a sky without clouds.
 
 ## Test
 

@@ -38,7 +38,6 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
 
     private readonly Vector4[] _weights = new Vector4[3];
     private readonly EffectParameter _reconstruction;
-    private readonly EffectParameter _jitterParams;
     private readonly EffectParameter _currentDirectionToWorld;
     private readonly EffectParameter _previousDirectionToClip;
     private readonly EffectParameter _blendParams;
@@ -60,7 +59,6 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _motion = parameters["Motion"];
         _history = parameters["History"];
         _texelSize = parameters["TexelSize"];
-        _jitterParams = parameters["JitterParams"];
         _reconstruction = parameters["Reconstruction"];
         _currentDirectionToWorld = parameters["CurrentDirectionToWorld"];
         _previousDirectionToClip = parameters["PreviousDirectionToClip"];
@@ -148,13 +146,12 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _motion.SetValue(motion);
         _history.SetValue(_histories[previous]);
         _texelSize.SetValue(new Vector4(1f / scene.Width, 1f / scene.Height, scene.Width, scene.Height));
-        _jitterParams.SetValue(new Vector4(frame.JitterPixels, 0f, _historyValid ? 1f : 0f));
         _reconstruction.SetValue(ReconstructionWeights(frame.JitterPixels, _weights));
         _currentDirectionToWorld.SetValue(Matrix.Invert(RotationOnly(frame.View) * frame.Projection));
         _previousDirectionToClip.SetValue(RotationOnly(frame.PreviousView) * frame.PreviousProjection);
         _blendParams.SetValue(new Vector4(MathF.Max(RestWeight, ramp), MathF.Max(MovingWeight, ramp), MovingSpeed, VarianceGamma));
         var ratio = float.IsFinite(frame.PreExposureRatio) && frame.PreExposureRatio > 0f ? frame.PreExposureRatio : 1f;
-        _historyParams.SetValue(new Vector4(ratio, DepthTolerance, 0f, 0f));
+        _historyParams.SetValue(new Vector4(ratio, DepthTolerance, _historyValid ? 1f : 0f, 0f));
 
         _device.SetRenderTargets(_bindings[_index]);
         _device.BlendState = BlendState.Opaque;

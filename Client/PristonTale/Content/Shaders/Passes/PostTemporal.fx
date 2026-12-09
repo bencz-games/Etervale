@@ -23,11 +23,10 @@
 cbuffer PostTemporalConstants : register(b0)
 {
     float4 TexelSize;                   // xy 1 / size, zw size (px)
-    float4 JitterParams;                // xy this frame's jitter (px, x right, y down), z unused, w history valid
     float4x4 CurrentDirectionToWorld;   // clip (x, y, 1, 1) -> view direction: the unjittered rotation-only inverse
     float4x4 PreviousDirectionToClip;   // view direction (w = 0) -> previous unjittered clip
     float4 BlendParams;                 // x current weight at rest, y when moving, z speed for y (px), w variance gamma
-    float4 HistoryParams;               // x pre-exposure ratio (now / previous), y relative depth tolerance
+    float4 HistoryParams;               // x pre-exposure ratio (now / previous), y relative depth tolerance, z history valid
     float4 Reconstruction[3];           // the nine neighbours' Gaussian weights in Neighbourhood order, summing to 1
 };
 
@@ -224,7 +223,7 @@ ResolveOut PS_Resolve(FullscreenOut i)
     float tolerance = HistoryParams.y;
     bool disoccluded = !sky
         && (history.a < nearest * ratio * (1.0 - tolerance) || history.a > farthest * ratio * (1.0 + tolerance));
-    bool reset = JitterParams.w < 0.5 || offScreen || disoccluded;
+    bool reset = HistoryParams.z < 0.5 || offScreen || disoccluded;
     float3 result = reset ? filtered : lerp(clipped, filtered, currentWeight);
     result = max(result, 0.0);
     result *= min(1.0, 0.999 / max(Luminance(result), 1.0e-6));

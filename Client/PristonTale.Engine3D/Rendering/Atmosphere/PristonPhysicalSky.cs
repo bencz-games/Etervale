@@ -34,9 +34,10 @@ public readonly record struct PristonSkyInputs(
     float Haze = 0f);
 
 // The physical sky (Shaders/Passes/Atmosphere.fx): the transmittance and multiple-scattering tables built once, then
-// each frame (Update, before the scene's targets are bound) the sky view, and on each march (at most CloudMarchRate a
-// second) the clouds' hemisphere and their shadow on the ground; Draw paints the sky into the bound sky target, for any
-// view (the scene, the fog's capture, the environment's faces). The clouds' hemisphere (azimuth by elevation, most
+// in Update (before the scene's targets are bound) the sky view whenever the sun or the moon moves, and on each march
+// (at most CloudMarchRate a second) the clouds' hemisphere and their shadow on the ground. Draw paints the sky
+// display-referred into the bound target (the fog's capture, the environment's faces); DrawScene paints it into the
+// HDR scene's colour and motion. The clouds' hemisphere (azimuth by elevation, most
 // texels near the horizon) marches one texel of each 2x2 block in turn each march and blends it into a history that
 // moves with the clouds (CloudHistory), so moving and changing clouds leave neither blocks of older texels nor a
 // trailing edge.
@@ -56,14 +57,21 @@ public sealed class PristonPhysicalSky : IDisposable
     // The sine of the sun's elevation above which the clouds cast shadows (Atmosphere.fx CloudShadow marches toward
     // it).
     public const float SunCastsCloudShadows = 0.05f;
-    // A texel marches once every four marches (one of each 2x2 block in turn) and keeps this share of its history: the
-    // march's jitter averages over about 130 marches. A shorter history (0.9) left each update's step jitter in the
-    // texel, and the texels updating in turn showed as a lattice of blinking dots over the clouds (the sky's grain). The history is moved with the clouds
-    // each march (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
+    // A texel marches once every four marches (one of each 2x2 block in turn) and keeps this share of its history, so
+    // the step jitter of its marches averages over about 130 of them and leaves no grain: the texels updating in turn
+    // would otherwise blink as a lattice of dots over the clouds. The history is moved with the clouds each march
+    // (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
     private const float CloudHistory = 0.97f;
-    // A new sky starts from one march of each texel: until a texel holds 1 / (1 - CloudHistory) marches, each march takes
-    // the share of a plain average (1 / (n + 1) after n), so the start's jitter fades as fast as an average allows
-    // (about fifteen marches a texel after one second) instead of lingering as a lattice over the clouds.
+    // The marches after which every texel holds 1 / (1 - CloudHistory) of its own, the end of the plain average.
+    private const int CloudAverageMarches = 4 * 33;
+    // A march after the sky was not drawn for this long (underground), a turn of the sun or the moon past this angle
+    // (radians; the clock turns the sun about 0.005 degrees a march, so only a set hour does), a change of coverage past
+    // this share or of the exposure past this factor starts the clouds over as a new sky: their history holds another
+    // light, which even a plain average would carry for seconds. Between marches the history takes the exposure's ratio.
+    private const uint CloudRestartGapMilliseconds = 1000;
+    private const float CloudRestartTurn = 0.02f;
+    private const float CloudRestartCoverage = 0.05f;
+    private const float CloudRestartExposure = 2f;
     // The cloud offset wraps at this tile (km, the coverage pattern's); a motion beyond LargestCloudMotion between marches
     // is a jump.
     public const float CloudOffsetTile = 60f;
@@ -95,7 +103,15 @@ public sealed class PristonPhysicalSky : IDisposable
     private float _overcast;
     private bool _cloudsValid;
     private int _marches;
+    // Marches since the clouds started over: a texel holds 1 + this / 4 of them, and each march takes the share of a
+    // plain average (1 / (n + 1) after n) until it falls to 1 - CloudHistory, so a new sky's single march per texel
+    // fades as fast as an average allows (about fifteen marches a texel after one second) instead of lingering.
     private int _marchesSinceNewSky;
+    private uint? _lastUpdateMilliseconds;
+    private Vector3 _marchSun;
+    private Vector3 _marchMoon;
+    private float _marchSunLight;
+    private float _marchCoverage;
     private readonly FixedRateRefreshScheduler _march = new();
     private bool _skyViewBuilt;
     private Vector3 _skyViewSun;
@@ -179,6 +195,8 @@ public sealed class PristonPhysicalSky : IDisposable
         };
         CloudsDrawn = size > 0 && inputs.Coverage > 0f;
         var marchDue = _march.ShouldRefresh(milliseconds, CloudMarchRate, CloudsDrawn);
+        var resumed = _lastUpdateMilliseconds is { } previous && unchecked(milliseconds - previous) > CloudRestartGapMilliseconds;
+        _lastUpdateMilliseconds = milliseconds;
         if (!CloudsDrawn)
         {
             CloudShadowParams = Vector4.Zero;
@@ -214,14 +232,31 @@ public sealed class PristonPhysicalSky : IDisposable
             motion = Vector2.Zero;
         }
 
-        Set("CloudMotion", new Vector4(motion, 0f, 0f));
+        // The history holds pre-exposed light: it takes this march's exposure (both lights carry the same pre-exposure).
+        var exposureRatio = _marchSunLight > 0f ? inputs.SunLight / _marchSunLight : 1f;
+        if (resumed
+            || Vector3.Distance(inputs.TowardSun, _marchSun) > CloudRestartTurn
+            || Vector3.Distance(inputs.TowardMoon, _marchMoon) > CloudRestartTurn
+            || MathF.Abs(inputs.Coverage - _marchCoverage) > CloudRestartCoverage
+            || exposureRatio > CloudRestartExposure
+            || exposureRatio < 1f / CloudRestartExposure)
+        {
+            _cloudsValid = false;
+        }
+
+        var marchExposure = _cloudsValid ? exposureRatio : 1f;
+        _marchSun = inputs.TowardSun;
+        _marchMoon = inputs.TowardMoon;
+        _marchSunLight = inputs.SunLight;
+        _marchCoverage = inputs.Coverage;
+        Set("CloudMotion", new Vector4(motion, marchExposure, 0f));
+        var held = 1 + _marchesSinceNewSky / 4;
+        var weight = _cloudsValid ? MathF.Max(1f / (held + 1), 1f - CloudHistory) : 1f;
         // A new sky marches all four texels of each block at once; afterwards one a march, in turn.
         var phases = _cloudsValid ? 1 : 4;
         for (var phase = 0; phase < phases; phase++)
         {
             var turn = _cloudsValid ? _marches % 4 : phase;
-            var held = 1 + _marchesSinceNewSky / 4;
-            var weight = _cloudsValid ? MathF.Max(1f / (held + 1), 1f - CloudHistory) : 1f;
             (_clouds, _cloudsHistory) = (_cloudsHistory, _clouds);
             Set("Clouds", new Vector4(inputs.Coverage, inputs.Density, weight, _marches % 4096));
             Set("CloudMapSize", new Vector4(_clouds.Width, _clouds.Height, turn & 1, turn >> 1));
@@ -231,7 +266,7 @@ public sealed class PristonPhysicalSky : IDisposable
             Pass(_clouds, "CloudMerge");
         }
 
-        _marchesSinceNewSky = _cloudsValid ? Math.Min(_marchesSinceNewSky + 1, 4 * (int)(1f / (1f - CloudHistory))) : 0;
+        _marchesSinceNewSky = _cloudsValid ? Math.Min(_marchesSinceNewSky + 1, CloudAverageMarches) : 0;
         _cloudsValid = true;
 
         Pass(_cloudShadow, "CloudShadow");

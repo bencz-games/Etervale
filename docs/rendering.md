@@ -298,11 +298,11 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
 
 - Atmosphere (after Hillaire 2020): the transmittance table (256 x 64) and the multiple scattering table (32 x 32) are
   built once; the sky view (256 x 128, the sky's radiance around the viewer for the sun and the moon) whenever the sun
-  or the moon moves or the moon's light against the sun's changes, so a moving sky changes as smoothly as when it was
-  rebuilt each frame; the exposure only scales its reads (`SkyViewLight`: both lights carry the same pre-exposure, so
-  the scaled table is the rebuilt one), with a rebuild past a factor of two. With the sun above the horizon it leaves
-  out the moon, whose sky is then under a ten-thousandth of the sun's (`UpdatePhysicalSky`, before the scene's targets
-  bind). Rayleigh, Mie and ozone of a clear Earth day, lengths in km.
+  or the moon moves or the moon's light against the sun's changes, however little, so a moving sky changes without
+  steps; the exposure only scales its reads (`SkyViewLight`: both lights carry the same pre-exposure, so the scaled
+  table is the rebuilt one), with a rebuild past a factor of two. The moon's sky fades out of it as the sun climbs from
+  the horizon to about 3 degrees (`MoonSkyFades`), where it is a fraction of a level of the sun's, and is left out
+  above (`UpdatePhysicalSky`, before the scene's targets bind). Rayleigh, Mie and ozone of a clear Earth day, lengths in km.
 - Sun: the hour's direction (`PristonDayNightCycle`), 120000 lux outside the atmosphere in the frame's pre-exposed
   units; its disc (0.008 rad, limb-darkened, a soft edge) dimmed once by the air toward it, with the aureole the air
   scatters around it, and hidden by any cloud with a body (the share a cloud lets through would still clip white; the
@@ -325,32 +325,35 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
   tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail) under a broad coverage pattern (one
   slice of the volume's shape channel, baked into a 64^2 `HalfSingle` texture so a step reads it with one 2D fetch;
   where the height profile cannot reach the coverage's threshold the step skips the shape noise, since the density is
-  zero there); the
-  coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes further in rain,
-  where a stratus deck fills the layer's lower half and the denser clouds go dark below. Single scattering with the
-  powder effect, a diffuse multiple-scattering term that keeps a deck's base grey, and the sky's light; a strike lights the clouds from inside on its side of the sky (`PristonWeather.FlashAzimuth`, added
-  as the sky draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the
-  weather's and stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root
-  down the height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each
-  2x2 block in turn each march, blended 3 % into its history (`CloudHistory` keeps 97 %): a texel waits four marches at
-  most and the march's step jitter averages over about 130 marches (about two seconds at 60), so it leaves no grain:
-  with 10 % each update's jitter stayed in its texel and the texels updating in turn blinked as a lattice of dots. A
-  new sky (start, warp, quality change) fills each texel with one march and then takes a plain average (the n-th march
-  of a texel weighs 1 / (n + 1)) until the weight reaches 3 %, so its start leaves no lattice either. The clouds march, and their shadow redraws, at most 60 times a
-  second (`CloudMarchRate`, through the sun shadow's `FixedRateRefreshScheduler`), so a faster frame rate costs no more
-  cloud work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is
+  zero there); the coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes
+  further in rain, where a stratus deck fills the layer's lower half and the denser clouds go dark below. Single
+  scattering with the powder effect, a diffuse multiple-scattering term that keeps a deck's base grey, and the sky's
+  light; a strike lights the clouds from inside on its side of the sky (`PristonWeather.FlashAzimuth`, added as the sky
+  draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the weather's and
+  stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root down the
+  height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each 2x2 block
+  in turn each march, blended 3 % into its history (`CloudHistory` keeps 97 %): a texel waits four marches at most and
+  the march's step jitter averages over about 130 marches (about two seconds at 60), so the texels updating in turn
+  leave no grain. A new sky (start, warp, quality change) fills each texel with one march and then takes a plain average
+  (the n-th march of a texel weighs 1 / (n + 1)) until the weight reaches 3 %, so its start shows no lattice. A march
+  after a second without the sky (underground), a turn of the sun or the moon past 0.02 rad (a set hour), a change of
+  coverage past 0.05 or of the exposure past a factor of two starts a new sky too, since the history holds another
+  light. Between marches the history, which holds pre-exposed light, takes the exposure's ratio (`CloudMotion.z`).
+  The clouds march, and their shadow redraws, at most 60 times
+  a second (`CloudMarchRate`, through the sun shadow's `FixedRateRefreshScheduler`), so a faster frame rate costs no
+  more cloud work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is
   read where the cloud at a texel's direction (a third of the way up the layer) was seen at the last one, moved by the
   wind's and the camera's motion (`CloudMotion`; a jump past 2 km, a warp, starts the clouds over), so a drifting cloud
-  leaves no second, wavering edge. The light march's samples are jittered each march too, so the clouds' shading shows no drifting contour bands.
-  The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the light. The sky reads the
-  hemisphere through a Catmull-Rom spline, which keeps the clouds' edges and shows no grid. The eroding detail (a 1.4 km
-  tile) fades out between 12 and 30 km, where its cells would shimmer, and far clouds fade into the haze over 35 km. The
-  sun lights the clouds by day and the moon by night, and at night they keep a glow of their own (the night sky's, the
-  moon's and the town's), so a stormy night shows its deck; under a closing sky the far haze takes the deck's grey
-  instead of opening onto the horizon, the light that reaches the clouds turns grey as their ambient light does, and the
-  whole sky loses 90 % of its hue (`ClosedSkyGrey`), so a rain or a storm at dawn or dusk shows a grey deck and grey
-  fog, not an orange glow. A cloud with a body hides the stars and the moon as it hides the sun. Off: an
-  overcast sky turns a flat grey instead.
+  leaves no second, wavering edge. The light march's samples are jittered each march too, so the clouds' shading shows
+  no drifting contour bands. The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the
+  light. The sky reads the hemisphere through a Catmull-Rom spline, which keeps the clouds' edges and shows no grid. The
+  eroding detail (a 1.4 km tile) fades out between 12 and 30 km, where its cells would shimmer, and far clouds fade into
+  the haze over 35 km. The sun lights the clouds by day and the moon by night, and at night they keep a glow of their
+  own (the night sky's, the moon's and the town's), so a stormy night shows its deck; under a closing sky the far haze
+  takes the deck's grey instead of opening onto the horizon, the light that reaches the clouds turns grey as their
+  ambient light does, and the whole sky loses 90 % of its hue (`ClosedSkyGrey`), so a rain or a storm at dawn or dusk
+  shows a grey deck and grey fog, not an orange glow. A cloud with a body hides the stars and the moon as it hides the
+  sun. Off: an overcast sky turns a flat grey instead.
 - Cloud shadows: the clouds' transmittance toward the sun over 6 km around the camera (256^2), read by the surfaces'
   sun term (`Surface.fx` `CloudShadowAt`, `PristonCloudShadowFrame`) at the clear share of the sky (an overcast sky
   already dims the sun evenly), only while the sun stands more than about 3 degrees up
@@ -464,9 +467,9 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
   palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame; shadow casters, which have no motion,
   do not set it), of wind and water from the previous animation time. Cut-outs (foliage, flagged by a negative depth
   in the motion target) take a current weight of up to 0.3 and a gamma down to 0.9 in step with their speed (full at
-  8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history: a heavy current
-  frame there showed each frame's jitter over their fine texture as a pulse. Volumetric and AO noise rotate per frame
-  only with TAA.
+  8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history and show no
+  frame's jitter over their fine texture. The current frame's nine Gaussian weights depend only on the jitter and are
+  computed once a frame (`ReconstructionWeights`). Volumetric and AO noise rotate per frame only with TAA.
 - **MSAA:** scene target multisampled (2-4), the back buffer never.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.
 

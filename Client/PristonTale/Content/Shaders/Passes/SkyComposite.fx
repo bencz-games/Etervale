@@ -9,6 +9,7 @@
 #include "../Core/Common.hlsli"
 #include "../Core/Color.hlsli"
 #include "../Core/Fullscreen.hlsli"
+#include "../Core/SceneSky.hlsli"
 
 cbuffer SkyCompositeConstants : register(b0)
 {
@@ -24,29 +25,15 @@ SamplerState SkyColorSampler : register(s0) = sampler_state
 };
 
 
-struct SceneOut
-{
-    float4 Color : SV_Target0;
-    float4 Motion : SV_Target1;
-};
-
-SceneOut Fill(float3 radiance)
-{
-    SceneOut o;
-    o.Color = float4(min(radiance, HdrCap), 1.0);
-    o.Motion = float4(SkyMotionMarker, SkyMotionMarker, SkyDepth, SkyDepth);
-    return o;
-}
-
 SceneOut PS_SkyComposite(FullscreenOut i)
 {
     float3 display = SkyColor.SampleLevel(SkyColorSampler, SkySourceRect.xy + i.Uv * SkySourceRect.zw, 0).rgb;
-    return Fill(SrgbToLinear(display) / SkyExposure);
+    return SkyFill(SrgbToLinear(display) / SkyExposure);
 }
 
 SceneOut PS_Background(FullscreenOut i)
 {
-    return Fill(BackgroundRadiance);
+    return SkyFill(BackgroundRadiance);
 }
 
 technique SkyComposite
