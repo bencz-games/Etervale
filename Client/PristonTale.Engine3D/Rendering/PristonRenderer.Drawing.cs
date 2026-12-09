@@ -250,23 +250,44 @@ public sealed partial class PristonRenderer
     private static bool Prepassed(RenderBatch batch) =>
         batch.Material.WritesDepth || (batch.Material.AlphaTest && !batch.Material.Transparent);
 
-    // Whether a surface the pre-pass covers is shaded with a blend, which reads the colour under it: nothing else is drawn
-    // there (the lit pass tests for equal depth), so that colour must already be the sky's.
-    private static bool BlendsOverPrepass(PristonRenderQueue<RenderBatch> queue) =>
+    // Whether a surface the pre-pass covers is shaded with a blend that reads the colour under it: nothing else is drawn
+    // there (the lit pass tests for equal depth), so that colour must already be the sky's. A blend over a fully opaque
+    // surface does not read it: most of the original game's surfaces take the alpha blend at zero transparency over
+    // opaque textures and vertices. Scene draws keep their draw opacity at 1, and a translucent actor is not pre-passed.
+    private bool BlendsOverPrepass(PristonRenderQueue<RenderBatch> queue) =>
         BlendsOverPrepass(queue.Opaque) || BlendsOverPrepass(queue.AlphaTest);
 
-    private static bool BlendsOverPrepass(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items)
+    private bool BlendsOverPrepass(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items)
     {
         for (var i = 0; i < items.Count; i++)
         {
-            var material = items[i].Batch.Material;
-            if (Prepassed(items[i].Batch) && !ReferenceEquals(material.BlendState, BlendState.Opaque))
+            var batch = items[i].Batch;
+            if (Prepassed(batch) && !ReferenceEquals(batch.Material.BlendState, BlendState.Opaque) && !OpaqueSurface(batch))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // A glTF batch's alpha also takes its own material's factor and maps, so only Etervale's own materials qualify.
+    private bool OpaqueSurface(RenderBatch batch)
+    {
+        if (batch.Gltf is not null || !batch.OpaqueVertices)
+        {
+            return false;
+        }
+
+        foreach (var texture in batch.Material.Textures)
+        {
+            if (!_textureLoader.IsOpaque(texture))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static BlendState CreatePrepassBlend()

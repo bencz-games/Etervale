@@ -19,7 +19,8 @@ public sealed class PristonTextureLoader : IDisposable
     // The classic alpha-test reference value.
     internal const byte AlphaCutoffByte = 60;
     private Texture2D _white;
-    private sealed record PreparedTexture(int Width, int Height, Color[][] Levels);
+    // Opaque: every texel of the image has full alpha (a world BMP, or an image whose alpha is all 255).
+    private sealed record PreparedTexture(int Width, int Height, Color[][] Levels, bool Opaque = false);
 
     // Scene textures upload as sRGB formats, so the sampler decodes them before filtering and shaders read linear
     // colour. displayReferred keeps the encoded values (the sky's layers are composed in sRGB); UI textures always do.
@@ -30,7 +31,12 @@ public sealed class PristonTextureLoader : IDisposable
         _format = displayReferred ? SurfaceFormat.Color : SurfaceFormat.ColorSRgb;
     }
 
+    private readonly HashSet<Texture2D> _opaque = [];
     public Texture2D White => _white;
+
+    // Whether every texel of a texture this loader made has full alpha, so a surface sampling it takes its alpha from
+    // elsewhere alone.
+    public bool IsOpaque(Texture2D texture) => ReferenceEquals(texture, _white) || _opaque.Contains(texture);
     public bool RequirePreparedTextures { get; set; }
 
     public void Initialize()
@@ -255,6 +261,11 @@ public sealed class PristonTextureLoader : IDisposable
             throw;
         }
 
+        if (prepared.Opaque)
+        {
+            _opaque.Add(texture);
+        }
+
         return texture;
     }
 
@@ -311,7 +322,7 @@ public sealed class PristonTextureLoader : IDisposable
 
         var cutout = PristonMaterialRuntimeFactory.IsCutOut(path, opacity);
         var levels = PristonMipChain.Build(image.Pixels, image.Width, image.Height, cutout ? AlphaCutoffByte : (byte)0);
-        return new PreparedTexture(image.Width, image.Height, levels);
+        return new PreparedTexture(image.Width, image.Height, levels, Array.TrueForAll(image.Pixels, pixel => pixel.A == byte.MaxValue));
     }
 
     private static DecodedPristonImage ReadImage(string path)
@@ -360,6 +371,7 @@ public sealed class PristonTextureLoader : IDisposable
         }
 
         _cache.Clear();
+        _opaque.Clear();
         _preparing.Clear();
         _white?.Dispose();
     }

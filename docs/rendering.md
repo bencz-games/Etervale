@@ -191,7 +191,7 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 | 4 | `LampShadows` | shadows on, lamps lit, rows to redraw | Cube faces of new lamp rows and one other row in turn. |
 | 5 | `SkyCapture` | fog on, sky visible, sky changed | Four 32-px tiles of the dome for the fog colour. |
 | 6 | `Environment` | IBL on, every 250 ms | Six dome faces, SH irradiance, octahedral map, prefiltered atlas. |
-| 7 | `Sky` | always | Domes: their layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. Realistic sky: `SkyScene` straight into the scene's colour and motion, after the pre-pass's AO (between 9 and 10) only where no surface wrote a depth, else (no pre-pass, or a pre-passed surface shaded with a blend in the queue) over the whole target before the surfaces. |
+| 7 | `Sky` | always | Domes: their layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. Realistic sky: `SkyScene` straight into the scene's colour and motion, after the pre-pass's AO (between 9 and 10) only where no surface wrote a depth, else (no pre-pass, or a pre-passed surface whose blend reads the colour under it) over the whole target before the surfaces. |
 | 8 | `Prepass` | no MSAA, not `Overdraw` | Depth, linear depth, normals (smoothness in alpha), motion of opaque surfaces and cut-outs. |
 | 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | GTAO and contact shadows at half resolution, blur. |
 | 10 | `LightCulling` | any local light | 16x16 tile masks (depth-bounded after the pre-pass). |
@@ -292,9 +292,12 @@ lighting it writes display-referred sRGB into the targets the domes use (`DrawPh
 `SkyScene`: the same level over the display scale, brightened by a flash, the sky's motion marker and depth, no
 dither in half floats): after the depth pre-pass with a depth test (`PristonDepth.Read`, the full-screen triangle at
 the cleared depth), so only the pixels where the sky shows are shaded, and over the whole target before the surfaces
-without the pre-pass or when the queue holds a pre-passed surface shaded with a blend (`BlendsOverPrepass`: the lit
-pass draws only that surface at its pixels, so its translucent edges blend over the colour already there, which must
-be the sky's and not the target's last frame). The domes' sky target and `SkyComposite` are not used then.
+without the pre-pass or when the queue holds a pre-passed surface whose blend reads the colour under it
+(`BlendsOverPrepass`: the lit pass draws only that surface at its pixels, so its translucent edges blend over the
+colour already there, which must be the sky's and not the target's last frame). A surface whose output alpha is 1
+does not read it: most of the original game's surfaces take the alpha blend at zero transparency over textures with
+full alpha (`PristonTextureLoader.IsOpaque`, a world BMP) and vertices with full alpha (`RenderBatch.OpaqueVertices`),
+so Ricarten's town draws the sky only where it shows. The domes' sky target and `SkyComposite` are not used then.
 
 - Atmosphere (after Hillaire 2020): the transmittance table (256 x 64) and the multiple scattering table (32 x 32) are
   built once; the sky view (256 x 128, the sky's radiance around the viewer for the sun and the moon) whenever the sun

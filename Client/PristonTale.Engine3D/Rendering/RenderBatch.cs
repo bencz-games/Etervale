@@ -32,6 +32,10 @@ internal sealed record RenderBatch(
         IsSkinned ? SkinnedBounds :
         (Mesh?.Bounds ?? CalculateBounds(Vertices));
 
+    // Whether every vertex is fully opaque (a skinned batch's colour carries no opacity), so the surface's alpha is its
+    // textures' alone (Passes/Surface.fx: texture alpha times vertex opacity).
+    public bool OpaqueVertices { get; } = IsSkinned || Array.TrueForAll(Vertices, vertex => vertex.Color.A == byte.MaxValue);
+
     public int TriangleCount => IsSkinned ? SkinnedPrimitiveCount : (Mesh?.PrimitiveCount ?? Vertices.Length / 3);
 
     public PristonSkinPalette SkinPalette { get; private set; }
