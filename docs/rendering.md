@@ -329,8 +329,9 @@ be the sky's and not the target's last frame). The domes' sky target and `SkyCom
   as the sky draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the
   weather's and stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root
   down the height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each
-  2x2 block in turn each march, blended 10 % into its history (`CloudHistory` keeps 90 %): a texel waits four marches at
-  most and the march's jitter averages over about forty. The clouds march, and their shadow redraws, at most 60 times a
+  2x2 block in turn each march, blended 3 % into its history (`CloudHistory` keeps 97 %): a texel waits four marches at
+  most and the march's step jitter averages over about 130 marches (about two seconds at 60), so it leaves no grain:
+  with 10 % each update's jitter stayed in its texel and the texels updating in turn blinked as a lattice of dots. The clouds march, and their shadow redraws, at most 60 times a
   second (`CloudMarchRate`, through the sun shadow's `FixedRateRefreshScheduler`), so a faster frame rate costs no more
   cloud work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is
   read where the cloud at a texel's direction (a third of the way up the layer) was seen at the last one, moved by the

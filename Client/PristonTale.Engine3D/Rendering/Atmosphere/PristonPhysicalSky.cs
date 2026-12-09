@@ -57,9 +57,10 @@ public sealed class PristonPhysicalSky : IDisposable
     // it).
     public const float SunCastsCloudShadows = 0.05f;
     // A texel marches once every four marches (one of each 2x2 block in turn) and keeps this share of its history: the
-    // march's jitter averages over about forty marches, so the edges stay still. The history is moved with the clouds
+    // march's jitter averages over about 130 marches. A shorter history (0.9) left each update's step jitter in the
+    // texel, and the texels updating in turn showed as a lattice of blinking dots over the clouds (the sky's grain). The history is moved with the clouds
     // each march (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
-    private const float CloudHistory = 0.9f;
+    private const float CloudHistory = 0.97f;
     // The cloud offset wraps at this tile (km, the coverage pattern's); a motion beyond LargestCloudMotion between marches
     // is a jump.
     public const float CloudOffsetTile = 60f;

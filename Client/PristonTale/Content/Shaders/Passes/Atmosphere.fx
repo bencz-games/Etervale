@@ -542,7 +542,7 @@ float4 PS_Clouds(FullscreenOut i) : SV_Target0
     float3 origin = ObserverPosition();
     float start = SphereExit(origin, direction, BottomRadius + CloudBottom);
     float end = min(SphereExit(origin, direction, BottomRadius + CloudBottom + CloudThickness), start + CloudFarthest);
-    // The texel's own march count (it marches once every four frames) steps the golden ratio, so its successive
+    // The texel's own march count (it marches once every four marches) steps the golden ratio, so its successive
     // jitters spread evenly over the history it averages.
     float noise = frac(InterleavedGradientNoise(float2(texel)) + floor(Clouds.w / CloudPhases) * 0.618034);
     // Steps by the stretch of the layer crossed: a few straight up, all of them toward the horizon.
