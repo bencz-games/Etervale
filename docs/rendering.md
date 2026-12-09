@@ -319,9 +319,11 @@ they took the domes.
   as the sky draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the
   weather's and stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root
   down the height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each
-  2x2 block in turn each frame, blended 10 % into its history (`CloudHistory` keeps 90 %): a texel waits four frames at
-  most and the march's jitter averages over about forty. The history follows the clouds: each frame it is read where the cloud at a texel's
-  direction (a third of the way up the layer) was seen last frame, moved by the wind's and the camera's motion
+  2x2 block in turn each march, blended 10 % into its history (`CloudHistory` keeps 90 %): a texel waits four marches at
+  most and the march's jitter averages over about forty. The clouds march, and their shadow redraws, at most 60 times a
+  second (`CloudMarchInterval`, the time owed carried over up to two marches), so a faster frame rate costs no more cloud
+  work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is read where
+  the cloud at a texel's direction (a third of the way up the layer) was seen at the last one, moved by the wind's and the camera's motion
   (`CloudMotion`; a jump past 2 km, a warp, starts the clouds over), so a drifting cloud leaves no second, wavering
   edge. The light march's samples are jittered each frame too, so the clouds' shading shows no drifting contour bands.
   The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the light. The sky reads the
