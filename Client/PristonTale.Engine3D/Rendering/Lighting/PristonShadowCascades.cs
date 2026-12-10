@@ -119,8 +119,9 @@ internal sealed class PristonShadowCascades
     // The near cascades: redrawn every frame between refreshes, so the actors in them cast from their current pose.
     public const int NearMask = 0b0011;
 
-    // The cascades this refresh updates: the first two every time, the third every second and the fourth every
-    // fourth refresh. A full refresh (teleports, a new light direction) updates all.
+    // The cascades this refresh updates: the first two every time, the third every second (even) and the fourth every
+    // fourth refresh, on an odd one, so no refresh draws more than three tiles. A full refresh (teleports, a new light
+    // direction) updates all.
     public int UpdateMask(bool full)
     {
         var refresh = _refreshCount++;
@@ -135,7 +136,7 @@ internal sealed class PristonShadowCascades
             mask |= 0b0100;
         }
 
-        if (refresh % 4 == 0)
+        if (refresh % 4 == 1)
         {
             mask |= 0b1000;
         }

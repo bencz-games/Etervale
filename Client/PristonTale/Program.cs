@@ -1,7 +1,12 @@
 using System;
+using System.Runtime;
 using PristonTale;
 using PristonTale.Display;
 using PristonTale.Engine3D.Diagnostics;
+
+// Fields stream in during play, with no loading screen to hide a collection behind: full collections run in the
+// background, and a blocking one only under memory pressure.
+GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
 
 if (args.Length == 2 && args[0] == "--validate-display")
 {

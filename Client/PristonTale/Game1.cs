@@ -13,6 +13,7 @@ using PristonTale.Gameplay.Screens;
 using PristonTale.Gameplay.Screens.Framework;
 using PristonTale.Assets;
 using PristonTale.Protocol.Transport;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale;
 
@@ -59,7 +60,8 @@ public class Game1 : Game
         _client = new GameClient(GraphicsDevice, Content, ResolveAssetRoot(), ResolveServerAddress(_presentation.Requested.ServerAddress), _presentation);
         _client.LoadContent();
         Window.TextInput += (_, args) => _client.TypeCharacter(args.Character);
-        ConsoleClientLog.Instance.Info($"[Presentation] GPU={GraphicsDevice.Adapter.DeviceName}; variable timestep; VSync={_presentation.VerticalSync}; maxFps={_presentation.Requested.MaxFps} (0=unlimited).");
+        ConsoleClientLog.Instance.Info($"[Presentation] GPU={GraphicsDevice.Adapter.DeviceName}; CPU vectors {PristonSimd.Width}; "
+            + $"variable timestep; VSync={_presentation.VerticalSync}; maxFps={_presentation.Requested.MaxFps} (0=unlimited).");
     }
 
     // The assets beside the game or in an ancestor folder (AssetFiles.FindAssetsRoot); the game's own folder otherwise, so

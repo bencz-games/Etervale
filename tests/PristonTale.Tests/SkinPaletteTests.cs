@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using PristonTale.Engine3D.Rendering;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Tests;
 
@@ -19,7 +20,7 @@ internal static class SkinPaletteTests
             Matrix.CreateScale(1.5f, 0.75f, 2f) * Matrix.CreateRotationY(0.63f) * Matrix.CreateTranslation(120, -30, 44),
             Matrix.CreateScale(0.8f, 1.2f, 0.6f) * Matrix.CreateRotationX(-0.41f) * Matrix.CreateTranslation(-8, 70, 19)
         ];
-        var optimized = PristonRenderer.TransformBoundsByPalette(bind, palette);
+        var optimized = PristonSimd.TransformBounds(bind, palette);
         var expected = ScalarBounds(bind, palette);
         Assert.Near(expected.Min.X, optimized.Min.X, 0.001f);
         Assert.Near(expected.Min.Y, optimized.Min.Y, 0.001f);

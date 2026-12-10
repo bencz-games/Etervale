@@ -10,6 +10,7 @@ using PristonTale.Engine3D.Rendering.Lighting;
 using PristonTale.Engine3D.Rendering.Post;
 using PristonTale.Contracts.Motion;
 using PristonTale.Contracts.Units;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -473,7 +474,7 @@ public sealed partial class PristonRenderer
         {
             var worldBounds = gltf
                 ? UpdateGltfPalettes(runtime, skeletonTransforms, world)
-                : TransformBoundsByPalette(runtime.BindBounds, palette.AsSpan(0, paletteSize));
+                : PristonSimd.TransformBounds(runtime.BindBounds, palette.AsSpan(0, paletteSize));
             ApplyWorldBounds(runtime.Batches, worldBounds);
             ApplyWorldBounds(runtime.ShadowBatches, worldBounds);
             runtime.WorldBounds = worldBounds;

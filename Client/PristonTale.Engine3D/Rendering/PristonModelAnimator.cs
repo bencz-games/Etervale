@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using PristonTale.Engine3D.Formats;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -41,10 +42,10 @@ public sealed class PristonModelAnimator : IActorAnimator
             {
                 // Static objects, and animated ones with no keys in the motion segment holding this frame, take their
                 // bind pose: stored in absolute space, so relative to the parent's bind transform.
-                local = parent < 0 ? obj.Transform : obj.Transform * _rig.ParentInverses[index];
+                local = parent < 0 ? obj.Transform : PristonSimd.Multiply(obj.Transform, _rig.ParentInverses[index]);
             }
 
-            _transforms[index] = parent < 0 ? local : local * _transforms[parent];
+            _transforms[index] = parent < 0 ? local : PristonSimd.Multiply(local, _transforms[parent]);
         }
 
         return _transforms;

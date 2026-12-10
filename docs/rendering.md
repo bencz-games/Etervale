@@ -39,7 +39,8 @@ sources are in [shaders.md](shaders.md); option fields in [client-settings.md](c
 | `Rendering/PristonSceneTargets.cs` | HDR scene, motion, pre-pass targets; sky composition; caller target capture and restore. |
 | `Rendering/PristonShaderLibrary.cs` | Surface effects, frame constants, technique selection. |
 | `Rendering/PristonMaterial*.cs`, `PristonMaterialAdapter.cs` | Original material to runtime material: queue classification, textures and layers, roughness/reflectance/shading model. |
-| `Rendering/PristonTextureLoader.cs`, `PristonImageDecoder.cs`, `PristonMipChain.cs` | Texture decode off-thread, mip chain with alpha-coverage preservation, GPU upload. |
+| `Rendering/PristonTextureLoader.cs`, `PristonImageDecoder.cs`, `PristonMipChain.cs` | Texture decode off-thread, mip chain with alpha-coverage preservation (each chain built level by level over the front of two working buffers, pooled and reused up to 1024x1024 texels), GPU upload. |
+| `Numerics/PristonSimd.cs` | Vector kernels over `Vector128/256/512` (SSE, AVX2, AVX-512 or NEON, whichever the JIT accelerates; scalar otherwise): bone matrix products, palette bounds, BMP row conversion, the alpha-coverage count. Each keeps the scalar code's operations and their order and never fuses a multiply and an add, so every width gives the scalar result bit for bit (`SimdTests`); the client log names the width at startup. |
 | `Rendering/RenderBatch.cs`, `RenderStageHandle.cs`, `RenderQueueBuilder.cs`, `PristonRenderQueue.cs`, `BatchUploader.cs`, `PristonGpuMesh*.cs` | Batches, per-stage residency, culling and sorting, dynamic-buffer uploads. |
 | `Rendering/PristonModelAnimator.cs`, `AnimatedModelRuntime.cs`, `PristonSkinPalette.cs`, `PristonModelNormals.cs`, `PristonMotionSelection.cs`, `CrowdAnimationLod.cs` | Keyframe evaluation, animated scenery, bone palettes (current and previous pose), rebuilt normals, motion clip choice, the crowd level of detail of actor poses. |
 | `Rendering/PristonCamera*.cs` | Orbit camera, collision, field-of-view limits. |
@@ -360,7 +361,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 - Cloud shadows: the clouds' transmittance toward the sun over 6 km around the camera (256^2), read by the surfaces'
   sun term (`Surface.fx` `CloudShadowAt`, `PristonCloudShadowFrame`) at the clear share of the sky (an overcast sky
   already dims the sun evenly), only while the sun stands more than about 3 degrees up
-  (`PristonPhysicalSky.SunCastsCloudShadows`, a sine of 0.05).
+  (`PristonPhysicalSky.SunCastsCloudShadows`, a sine of 0.05). A march drawing no shadow (strength 0) skips its pass;
+  the strength the surfaces read comes from the same march.
 
 ## Weather
 
@@ -414,8 +416,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   follows its focus by whole texels (`FollowFocus`: the sub-texel part of the focus's travel across the light is kept as
   a residual), so a still receiver keeps its place in the texel grid while the camera moves, and a turning sun pivots
   the grid about the focus, so still shadow edges stay in place. Cascades 0-1 refresh every update, 2 every second, 3
-  every fourth; a new light direction or a focus jump over 350 units refreshes all. Refresh rate `shadowUpdateRate`
-  (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades 0-1 still redraw every frame on their
+  every fourth on a refresh 2 skips, so no refresh draws more than three tiles; a new light direction or a focus jump
+  over 350 units refreshes all. Refresh rate `shadowUpdateRate` (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades 0-1 still redraw every frame on their
   current fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
   character lit from behind). With `shadowUpdateRate` 0 every frame refits cascades 0-1, so their casters are also
   culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend

@@ -269,9 +269,15 @@ public sealed class PristonPhysicalSky : IDisposable
         _marchesSinceNewSky = _cloudsValid ? Math.Min(_marchesSinceNewSky + 1, CloudAverageMarches) : 0;
         _cloudsValid = true;
 
-        Pass(_cloudShadow, "CloudShadow");
+        // Surfaces read the shadow only at a strength above 0 (Surface.fx CloudShadowAt), set by the march that drew it.
+        var strength = MathHelper.Clamp(shadowStrength, 0f, 1f);
+        if (strength > 0f)
+        {
+            Pass(_cloudShadow, "CloudShadow");
+        }
+
         var extent = CloudShadowExtent * WorldUnitsPerKilometre;
-        CloudShadowParams = new Vector4(1f / extent, camera.X, camera.Z, MathHelper.Clamp(shadowStrength, 0f, 1f));
+        CloudShadowParams = new Vector4(1f / extent, camera.X, camera.Z, strength);
     }
 
     // Paints the sky of a view (its translation ignored) into the bound target's viewport.

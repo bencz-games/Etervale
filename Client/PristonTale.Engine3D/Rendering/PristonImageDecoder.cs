@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using PristonTale.Assets;
+using PristonTale.Engine3D.Numerics;
 using StbImageSharp;
 
 namespace PristonTale.Engine3D.Rendering;
@@ -44,19 +46,17 @@ public static class PristonImageDecoder
         stream.Position = 0;
         var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
         var pixels = new Color[image.Width * image.Height];
-        for (var index = 0; index < pixels.Length; index++)
-        {
-            var offset = index * 4;
-            pixels[index] = new Color(image.Data[offset], image.Data[offset + 1], image.Data[offset + 2], image.Data[offset + 3]);
-        }
+        // Color holds red, green, blue and alpha bytes in that order, as the decoder writes them.
+        image.Data.AsSpan(0, pixels.Length * 4).CopyTo(MemoryMarshal.AsBytes(pixels.AsSpan()));
 
         return new DecodedPristonImage(image.Width, image.Height, pixels, true);
     }
 
     private static DecodedPristonImage LoadBmp(byte[] source, bool coverage)
     {
-        var bytes = (byte[])source.Clone();
-        var a8Header = bytes[0] == 'A' && bytes[1] == '8';
+        // Only an A8 file header is rewritten; every other file is read where it is.
+        var a8Header = source[0] == 'A' && source[1] == '8';
+        var bytes = a8Header ? (byte[])source.Clone() : source;
         if (a8Header)
         {
             for (var i = 0; i < 14; i++)
@@ -146,17 +146,27 @@ public static class PristonImageDecoder
         {
             var sourceY = topDown ? y : height - 1 - y;
             var row = pixelOffset + sourceY * rowStride;
-            for (var x = 0; x < width; x++)
+            var line = pixels.AsSpan(y * width, width);
+            if (bitCount is 24 or 32)
             {
-                var pixel = ReadBmpPixel(bytes, row, x, bitCount, palette);
+                PristonSimd.BgrToOpaque(bytes.AsSpan(row), bitCount / 8, line);
                 if (readCoverage)
                 {
-                    pixel.A = bytes[row + x * 4 + 3];
-                    anyCoverage |= pixel.A != 0;
-                    anyTransparency |= pixel.A != 255;
+                    for (var x = 0; x < width; x++)
+                    {
+                        var alpha = bytes[row + x * 4 + 3];
+                        line[x].A = alpha;
+                        anyCoverage |= alpha != 0;
+                        anyTransparency |= alpha != 255;
+                    }
                 }
 
-                pixels[y * width + x] = pixel;
+                continue;
+            }
+
+            for (var x = 0; x < width; x++)
+            {
+                line[x] = ReadPalettedPixel(bytes, row, x, bitCount, palette);
             }
         }
 
@@ -171,22 +181,10 @@ public static class PristonImageDecoder
         return new DecodedPristonImage(width, height, pixels, readCoverage && anyCoverage && anyTransparency);
     }
 
-    private static Color ReadBmpPixel(byte[] bytes, int row, int x, int bitCount, Color[] palette)
+    private static Color ReadPalettedPixel(byte[] bytes, int row, int x, int bitCount, Color[] palette)
     {
         switch (bitCount)
         {
-            case 32:
-                {
-                    var offset = row + x * 4;
-                    return new Color(bytes[offset + 2], bytes[offset + 1], bytes[offset], (byte)255);
-                }
-
-            case 24:
-                {
-                    var offset = row + x * 3;
-                    return new Color(bytes[offset + 2], bytes[offset + 1], bytes[offset], (byte)255);
-                }
-
             case 8:
                 return palette[bytes[row + x]];
             case 4:

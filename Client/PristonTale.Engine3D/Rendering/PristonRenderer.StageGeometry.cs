@@ -10,6 +10,7 @@ using PristonTale.Engine3D.Rendering.Lighting;
 using PristonTale.Engine3D.Rendering.Post;
 using PristonTale.Contracts.Motion;
 using PristonTale.Contracts.Units;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -469,10 +470,10 @@ public sealed partial class PristonRenderer
             var palette = group.Palette.Matrices;
             for (var index = 0; index < runtime.PaletteCount; index++)
             {
-                palette[runtime.PaletteOffset + index] = transforms[index] * world;
+                palette[runtime.PaletteOffset + index] = PristonSimd.Multiply(transforms[index], world);
             }
 
-            var worldBounds = TransformBoundsByPalette(
+            var worldBounds = PristonSimd.TransformBounds(
                 runtime.BindBounds,
                 palette.AsSpan(runtime.PaletteOffset, runtime.PaletteCount));
             runtime.SetWorldBounds(worldBounds);
@@ -524,30 +525,6 @@ public sealed partial class PristonRenderer
         {
             batches[index].SetWorldBounds(worldBounds);
         }
-    }
-
-    // World-space AABB of a rigidly-skinned bind-pose box under a bone palette. For each affine bone,
-    // transform the centre once and obtain the exact transformed extents from abs(linearMatrix).
-    // This is equivalent to transforming all eight corners but removes seven point transforms per bone.
-    internal static BoundingBox TransformBoundsByPalette(BoundingBox bind, ReadOnlySpan<Matrix> palette)
-    {
-        var center = (bind.Min + bind.Max) * 0.5f;
-        var extent = (bind.Max - bind.Min) * 0.5f;
-        var min = new Vector3(float.MaxValue);
-        var max = new Vector3(float.MinValue);
-        for (var index = 0; index < palette.Length; index++)
-        {
-            var bone = palette[index];
-            var transformedCenter = Vector3.Transform(center, bone);
-            var transformedExtent = new Vector3(
-                extent.X * MathF.Abs(bone.M11) + extent.Y * MathF.Abs(bone.M21) + extent.Z * MathF.Abs(bone.M31),
-                extent.X * MathF.Abs(bone.M12) + extent.Y * MathF.Abs(bone.M22) + extent.Z * MathF.Abs(bone.M32),
-                extent.X * MathF.Abs(bone.M13) + extent.Y * MathF.Abs(bone.M23) + extent.Z * MathF.Abs(bone.M33));
-            min = Vector3.Min(min, transformedCenter - transformedExtent);
-            max = Vector3.Max(max, transformedCenter + transformedExtent);
-        }
-
-        return new BoundingBox(min, max);
     }
 
     private void AddGroups(

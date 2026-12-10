@@ -13,6 +13,7 @@ internal static class PhotorealTests
     public static IEnumerable<(string, Func<Task>)> Cases()
     {
         yield return ("graphics settings validate post options and presets set every rendering option", PresetsAsync);
+        yield return ("shadow cascades 0-1 refresh every time, 2 every second and 3 every fourth, never with 2", CascadeScheduleAsync);
         yield return ("the sun keeps the game's hours, low and warm before the evening glow, and the moon lights the night", DaylightAsync);
         yield return ("incident exposure shows a white surface under the metered light at the day key", ExposureAsync);
         yield return ("temporal jitter is centred and the projection moves by whole clip offsets", JitterAsync);
@@ -22,6 +23,25 @@ internal static class PhotorealTests
         yield return ("lamp shadow rows stay with their lamps and refresh in turn", LampRowsAsync);
         yield return ("the split-sum BRDF table conserves energy and reflects fully at grazing smooth angles", BrdfAsync);
         yield return ("the sheen's directional albedo stays within one, grows with its roughness and toward grazing views", SheenAsync);
+    }
+
+    private static Task CascadeScheduleAsync()
+    {
+        var cascades = new PristonShadowCascades();
+        cascades.Configure(4, 4096);
+        Assert.True(cascades.UpdateMask(full: true) == 0b1111, "a full refresh does not update every cascade");
+        int second = 0, fourth = 0;
+        for (var refresh = 1; refresh <= 16; refresh++)
+        {
+            var mask = cascades.UpdateMask(full: false);
+            Assert.True((mask & PristonShadowCascades.NearMask) == PristonShadowCascades.NearMask, $"refresh {refresh} skips a near cascade");
+            Assert.True((mask & 0b1100) != 0b1100, $"refresh {refresh} draws cascades 2 and 3 together");
+            second += (mask >> 2) & 1;
+            fourth += (mask >> 3) & 1;
+        }
+
+        Assert.True(second == 8 && fourth == 4, $"cascade 2 refreshed {second} and cascade 3 {fourth} times in 16");
+        return Task.CompletedTask;
     }
 
     private static Task PresetsAsync()

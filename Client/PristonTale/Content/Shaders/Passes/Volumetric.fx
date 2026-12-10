@@ -24,17 +24,16 @@ cbuffer VolumetricConstants : register(b0)
     float4 VolumeSize;          // xy quarter-resolution size (px), zw full-resolution size (px)
     float4 VolumeProjection;    // x tan(half fov x), y tan(half fov y), z march distance (world), w frame noise offset
     float3 CameraRight;
-    float FogDensity;           // extinction per world unit at the reference height
+    float FogDensity;           // extinction per world unit at the camera's height
     float3 CameraUp;
     float FogFalloff;           // 1 / scale height (per world unit)
     float3 CameraForward;
-    float FogReferenceHeight;   // world height where the density is FogDensity
-    float3 CameraPosition;
     float PhaseG;               // Henyey-Greenstein anisotropy
-    float3 SunDirection;        // toward the sun
+    float3 CameraPosition;
     float CascadeCount;
-    float3 SunRadiance;         // pre-exposed radiance of a white Lambertian surface facing the sun
+    float3 SunDirection;        // toward the sun
     float HistoryWeight;        // share of this frame's march in the accumulation; 1 = no history
+    float3 SunRadiance;         // pre-exposed radiance of a white Lambertian surface facing the sun
     float4x4 CascadeViewProjection[MAX_CASCADES];
     float4 CascadeAtlas[MAX_CASCADES];
     float4 CascadeSplits;
@@ -71,13 +70,13 @@ float3 ViewRay(float2 uv)
 }
 
 // Optical depth from the camera to distance t along a unit direction through a density
-// FogDensity * exp(-(height - FogReferenceHeight) * FogFalloff): the integral of the exponential along the ray.
+// FogDensity * exp(-(height - camera height) * FogFalloff): the integral of the exponential along the ray.
 float OpticalDepth(float3 direction, float t)
 {
     float k = direction.y * FogFalloff;
     float x = t * k;
     float along = abs(x) < 1.0e-3 ? t * (1.0 - 0.5 * x) : (1.0 - exp(-x)) / k;
-    return FogDensity * exp(min(-(CameraPosition.y - FogReferenceHeight) * FogFalloff, 30.0)) * along;
+    return FogDensity * along;
 }
 
 // The distance a view ray marches: to the surface (view depth to distance along the ray), at most the march distance.

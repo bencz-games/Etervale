@@ -6,6 +6,8 @@
         <RollForward>Major</RollForward>
         <TieredCompilation>true</TieredCompilation>
         <TieredPGO>true</TieredPGO>
+        <!-- SustainedLowLatency (Program.cs) keeps full collections in the background, which needs concurrent GC. -->
+        <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
         <PublishReadyToRun>true</PublishReadyToRun>
         <!-- Formatting and parsing stay culture-invariant whatever the system's culture; the client text resources are
              looked up by the BCP 47 name of client-settings.json's language, which needs cultures created by name. -->
