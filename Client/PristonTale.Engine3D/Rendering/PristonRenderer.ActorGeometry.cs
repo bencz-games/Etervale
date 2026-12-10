@@ -262,6 +262,12 @@ public sealed partial class PristonRenderer
             }
 
             var mesh = PrepareSkinnedActorMesh(actor.Mesh, triangleRefs, cornerNormals, boneRemap);
+            // The faces come in the file's order; reordered for the vertex cache, every pass transforms fewer vertices.
+            if (PristonMaterialRuntimeFactory.DrawsOpaque(material))
+            {
+                PristonVertexCacheOrder.Optimize(mesh.Indices, mesh.Vertices.Length);
+            }
+
             batches.Add(new PreparedActorBatch(material, mesh));
         }
 
