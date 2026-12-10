@@ -20,6 +20,7 @@ into it is described in [server.md](server.md); skill resolution details are in 
 | Path | Responsibility |
 | --- | --- |
 | `Services/AuthAppService.cs` | Login against `IAccountRepository`, creates a `PlayerSession` with the account's `GmLevel` |
+| `Sessions/PasswordVerifier.cs` | Verifies login passwords (PBKDF2) on threads of its own (a quarter of the logical processors), off the thread pool the sessions run on; at most 256 waiting, past which a login answers `Busy` |
 | `Services/CharacterAppService.cs` | List, name check, create, delete characters; builds `CharacterSummary` for the select screen |
 | [`Services/SessionAppService.cs`](../Shared/PristonTale.Application/Services/SessionAppService.cs) | World entry, saves, durable inventory and progression operations (`ApplyDurableAsync`) |
 | [`Services/NpcAppService.cs`](../Shared/PristonTale.Application/Services/NpcAppService.cs) | NPC click and NPC service requests; warehouse load and joint character+warehouse write |
@@ -77,7 +78,7 @@ to `PristonTale.Tests`. No sockets, packets, SQL or MonoGame.
 
 | Service and method | Contract |
 | --- | --- |
-| `AuthAppService.LoginAsync` | Empty input, unknown account, wrong password: `BadCredentials` (-2); blocked: `LoginDenied` (-24). Values are wire codes. Success returns a token. |
+| `AuthAppService.LoginAsync` | Empty input, unknown account, wrong password: `BadCredentials` (-2); blocked: `LoginDenied` (-24); the password verification queue full (`PasswordVerifier`): `Busy`. Values are wire codes. Success returns a token. |
 | `CharacterAppService.ListCharactersAsync` | Summaries with armour/weapon/off-hand catalog keys, `InVillage` and the clan's name (`IClanRepository.ClanNamesAsync`); throws `InvalidDataException` on corrupt saved equipment |
 | `CharacterAppService.CreateCharacterAsync` | Trimmed name 3-16, defined class, valid face, unique name, `CharacterSlots.Maximum` per account, first free slot, starter record in its class's town (`DeathPenalty.TownField`: Ricarten for the Tempskron classes and the assassin, Pillai for the Morion classes) |
 | `CharacterAppService.DeleteCharacterAsync` | Account-scoped delete by name. |

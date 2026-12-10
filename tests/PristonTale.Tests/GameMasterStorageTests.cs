@@ -37,7 +37,7 @@ internal static class GameMasterStorageTests
             Assert.True(await gameMasters.SetGmLevelAsync("keeper", 3) && !await gameMasters.SetGmLevelAsync("nobody", 2), "level writes by user id");
             Assert.True((await accounts.FindByUserIdAsync("keeper"))!.GmLevel == 3, "the account did not keep its level");
             var sessions = new SessionRegistry();
-            var login = await new AuthAppService(sessions, accounts).LoginAsync("keeper", "secret");
+            var login = await new AuthAppService(sessions, accounts, new PasswordVerifier(1)).LoginAsync("keeper", "secret");
             Assert.True(login.Ok && sessions.TryGet(login.SessionToken, out var session) && session.GmLevel == 3, "the login did not load the level");
             await gameMasters.AppendAuditAsync(new GmAuditEntry(created.Id, "keeper", "Keeper", 3, "/kick Ann", 2, true, "kicked"));
             await gameMasters.AppendAuditAsync(new GmAuditEntry(created.Id, "keeper", "Keeper", 3, "/@get WA101", 4, false, "denied: level too low"));
