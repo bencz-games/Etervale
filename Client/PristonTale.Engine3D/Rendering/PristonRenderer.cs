@@ -974,7 +974,8 @@ public sealed partial class PristonRenderer : IDisposable
         List<PreparedSkinnedMesh> Meshes,
         List<AnimatedModelRuntime> Models);
     private sealed record PreparedActorBatch(PristonMaterial Material, PreparedSkinnedMesh Mesh);
-    private sealed record PreparedActorGeometry(int[] BoneMap, PreparedActorBatch[] Batches);
+    // BoneBounds: each palette bone's vertices' bind-space box, for the bones in BoundBones (the bones some vertex follows).
+    private sealed record PreparedActorGeometry(int[] BoneMap, PreparedActorBatch[] Batches, BoundingBox[] BoneBounds, int[] BoundBones);
     private sealed record ActorGpuBatch(
         PristonMaterialRuntime Material,
         VertexBuffer VertexBuffer,
@@ -1155,6 +1156,10 @@ public sealed partial class PristonRenderer : IDisposable
         public List<RenderBatch> ShadowBatches { get; } = [];
         public BoundingBox BindBounds { get; private set; }
         private bool _hasBindBounds;
+        // A legacy actor's vertices boxed per palette bone (PreparedActorGeometry): its world bounds are the union of each
+        // box under its own bone, not of the whole bind box under every bone.
+        public BoundingBox[] BoneBounds { get; set; }
+        public int[] BoundBones { get; set; }
 
         public void AddBatch(RenderBatch batch)
         {

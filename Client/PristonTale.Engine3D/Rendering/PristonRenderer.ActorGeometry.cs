@@ -40,6 +40,8 @@ public sealed partial class PristonRenderer
         var meshDir = Path.GetDirectoryName(actor.Mesh.Path) ?? ".";
         var prepared = PreparedActorGeometries.GetValue(actor, PrepareActorGeometry);
         runtime.SetBoneMap(prepared.BoneMap);
+        runtime.BoneBounds = prepared.BoneBounds;
+        runtime.BoundBones = prepared.BoundBones;
         var resource = AcquireActorGpuResource(actor, meshDir, prepared);
         runtime.GpuResource = resource;
 
@@ -271,8 +273,10 @@ public sealed partial class PristonRenderer
             batches.Add(new PreparedActorBatch(material, mesh));
         }
 
-        return new PreparedActorGeometry(boneMap, batches.ToArray());
+        var (boneBounds, boundBones) = PristonActorBounds.ForBones(batches.Select(static batch => batch.Mesh.Vertices), boneMap.Length);
+        return new PreparedActorGeometry(boneMap, batches.ToArray(), boneBounds, boundBones);
     }
+
 
     private static PreparedSkinnedMesh PrepareSkinnedAnimatedMesh(
         PristonModel model,
@@ -480,7 +484,9 @@ public sealed partial class PristonRenderer
         {
             var worldBounds = gltf
                 ? UpdateGltfPalettes(runtime, skeletonTransforms, world)
-                : PristonSimd.TransformBounds(runtime.BindBounds, palette.AsSpan(0, paletteSize));
+                : runtime.BoundBones is { Length: > 0 } bones
+                    ? PristonActorBounds.World(runtime.BoneBounds, bones, palette)
+                    : PristonSimd.TransformBounds(runtime.BindBounds, palette.AsSpan(0, paletteSize));
             ApplyWorldBounds(runtime.Batches, worldBounds);
             ApplyWorldBounds(runtime.ShadowBatches, worldBounds);
             runtime.WorldBounds = worldBounds;
@@ -495,6 +501,7 @@ public sealed partial class PristonRenderer
 
         runtime.MarkPaletteCurrent();
     }
+
 
     private static Matrix[] BuildBindPoseTransforms(PristonModel model) =>
         new PristonModelAnimator(model).Evaluate(0f);

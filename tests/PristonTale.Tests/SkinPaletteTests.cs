@@ -10,6 +10,7 @@ internal static class SkinPaletteTests
     {
         yield return ("shared skin palettes preserve affine positions, normals, tails and reuse", PackingAsync);
         yield return ("affine palette bounds match scalar corner expansion", BoundsAsync);
+        yield return ("an actor's bounds from boxes per bone hold every vertex and are tighter than the bind box under every bone", BoneBoundsAsync);
         yield return ("the palette atlas places a pose and its previous pose once a frame, again after a change, and a still pose once", AtlasRowsAsync);
     }
 
@@ -63,6 +64,31 @@ internal static class SkinPaletteTests
         Assert.Near(expected.Max.X, optimized.Max.X, 0.001f);
         Assert.Near(expected.Max.Y, optimized.Max.Y, 0.001f);
         Assert.Near(expected.Max.Z, optimized.Max.Z, 0.001f);
+        return Task.CompletedTask;
+    }
+
+    private static Task BoneBoundsAsync()
+    {
+        // Two bones far apart, each moving its own vertices: an arm out to the side and a leg below.
+        var random = new Random(3);
+        var vertices = Enumerable.Range(0, 200).Select(index => new PristonSkinnedVertex(
+            new Vector3(random.NextSingle() * 10f, random.NextSingle() * 10f, random.NextSingle() * 10f) + (index % 2 == 0 ? Vector3.Zero : new Vector3(0f, 40f, 0f)),
+            Vector3.Up, Color.White, Vector2.Zero, index % 2)).ToArray();
+        var (boxes, bones) = PristonActorBounds.ForBones([vertices], 3);
+        Matrix[] palette =
+        [
+            Matrix.CreateRotationZ(0.7f) * Matrix.CreateTranslation(100f, 0f, 0f),
+            Matrix.CreateRotationX(-1.1f) * Matrix.CreateTranslation(100f, -60f, 5f),
+            Matrix.Identity
+        ];
+        var world = PristonActorBounds.World(boxes, bones, palette);
+        Assert.True(bones.SequenceEqual([0, 1]), "an unused bone was boxed");
+        Assert.True(vertices.All(vertex => world.Contains(Vector3.Transform(vertex.Position, palette[(int)vertex.BoneIndex])) == ContainmentType.Contains),
+            "a vertex fell outside its actor's bounds");
+        var bind = BoundingBox.CreateFromPoints(vertices.Select(static vertex => vertex.Position));
+        var loose = PristonSimd.TransformBounds(bind, palette.AsSpan(0, 2));
+        static float Volume(BoundingBox box) => (box.Max.X - box.Min.X) * (box.Max.Y - box.Min.Y) * (box.Max.Z - box.Min.Z);
+        Assert.True(Volume(world) < Volume(loose) * 0.8f, $"the bounds per bone ({Volume(world):F0}) are not tighter than the bind box under every bone ({Volume(loose):F0})");
         return Task.CompletedTask;
     }
 
