@@ -278,6 +278,12 @@ struct MGG_Buffer
 	uint64_t id = 0;
 };
 
+// Etervale fork (issues/023): the swapchain's images and the frames recorded ahead of the GPU. Two images: three pace the
+// render thread more unevenly under vsync (frames 45 ms apart at the 95th percentile instead of 18-30 in the render
+// benchmark) for no frame-rate gain. A surface that asks for more images still keeps two frames in flight.
+static const uint32_t MGVK_SwapchainImages = 2;
+static const FrameCounter MGVK_FramesInFlight = 2;
+
 struct MGVK_Transfer
 {
 	MGG_Texture* owner;
@@ -364,6 +370,9 @@ struct MGG_GraphicsDevice
 	FrameCounter frameIndex = 0;
 	FrameCounter freeFrames = 0;
 	FrameCounter swapchainCount = 0;
+	// Etervale fork (issues/023): the frames recorded ahead of the GPU, apart from the swapchain's images (swapchainCount):
+	// the frame slots (frames), the frame index and the age at which a frame's resources are free all count these.
+	FrameCounter framesInFlight = 0;
 
 	std::vector<MGVK_Frame> frames;
 	std::vector<MGVK_Swapchain> swapchains;
@@ -1906,7 +1915,7 @@ void MGG_GraphicsDevice_Destroy(MGG_GraphicsDevice* device)
 	while (device->all_buffers.size() > 0)
 		MGG_Buffer_Destroy(device, device->all_buffers[0]);
 
-	for (size_t i = 0; i < device->swapchainCount; i++)
+	for (size_t i = 0; i < device->framesInFlight; i++)
 	{
 		auto& frame = device->frames[i];
 
@@ -1927,7 +1936,7 @@ void MGG_GraphicsDevice_Destroy(MGG_GraphicsDevice* device)
 	for (int i=0; i < 3; i++)
 		MGG_Texture_Destroy(device, device->nullTexture[i]);
 
-	for (size_t i = 0; i < device->swapchainCount; i++)
+	for (size_t i = 0; i < device->framesInFlight; i++)
 		MGVK_DestroyFrameResources(device, i, true);
 
 	if (device->surface != nullptr)
@@ -2177,6 +2186,14 @@ void MGVK_RecreateSwapChain(
 			selectedPresentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 			break;
 		}
+
+		// Etervale fork (issues/023): without IMMEDIATE (Wayland, MoltenVK) MAILBOX still lets an unsynchronized frame
+		// rate run past the display's, where FIFO would hold it there.
+		if (device->syncInterval == 0 &&
+			presentMode == VK_PRESENT_MODE_MAILBOX_KHR)
+		{
+			selectedPresentMode = VK_PRESENT_MODE_MAILBOX_KHR;
+		}
 	}
 
 	VkSwapchainCreateInfoKHR create_info = { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
@@ -2195,7 +2212,7 @@ void MGVK_RecreateSwapChain(
 
 	// This seems to just be a suggestion to vkCreateSwapchainKHR and
 	// vkGetSwapchainImagesKHR will really define the final number.
-	create_info.minImageCount = std::max(2u, surface_capabilities.minImageCount);
+	create_info.minImageCount = std::max(MGVK_SwapchainImages, surface_capabilities.minImageCount);
 	if (surface_capabilities.maxImageCount > 0)
 		create_info.minImageCount = std::min(create_info.minImageCount, surface_capabilities.maxImageCount);
 
@@ -2215,17 +2232,19 @@ void MGVK_RecreateSwapChain(
 		// Free any existing swapchain frame info and recreate it.
 		if (device->swapchains.size() > 0)
 		{
-			for (size_t i = 0; i < device->swapchainCount; i++)
+			// Etervale fork: MGVK_CleanupSwapChain waited for the queue to be idle, so no frame is in flight.
+			for (size_t i = 0; i < device->framesInFlight; i++)
 			{
-				// TODO: Should we wait for fences here or is vkDeviceWaitIdle enough?
-
 				auto& frame = device->frames[i];
 				vkDestroySemaphore(device->device, frame.imageAcquiredSemaphore, nullptr);
 				vkDestroyFence(device->device, frame.completedFence, nullptr);
 				if (frame.uniforms)
 					MGG_Buffer_Destroy(device, frame.uniforms);
 				MGVK_DestroyFrameResources(device, i, true);
+			}
 
+			for (size_t i = 0; i < device->swapchainCount; i++)
+			{
 				auto& swap = device->swapchains[i];
 				vkDestroySemaphore(device->device, swap.renderCompleteSemaphore, nullptr);
 			}
@@ -2241,7 +2260,8 @@ void MGVK_RecreateSwapChain(
 		MGVK_ProcessDescriptorCaches(device, 0);
 
 		device->swapchainCount = swapchainCount;
-		device->freeFrames = device->swapchainCount + 1;
+		device->framesInFlight = std::min<FrameCounter>(swapchainCount, MGVK_FramesInFlight);
+		device->freeFrames = device->framesInFlight + 1;
 
 		VkCommandBufferAllocateInfo comBufferInfo =
 		{
@@ -2252,10 +2272,10 @@ void MGVK_RecreateSwapChain(
 			1
 		};
 
-		device->frames.resize(swapchainCount);
+		device->frames.resize(device->framesInFlight);
 		device->swapchains.resize(swapchainCount);
 
-		for (int i = 0; i < device->swapchainCount; i++)
+		for (int i = 0; i < device->framesInFlight; i++)
 		{
 			auto& frame = device->frames[i];
 
@@ -2273,7 +2293,11 @@ void MGVK_RecreateSwapChain(
 			res = vkCreateFence(device->device, &fence_create_info, NULL, &frame.completedFence);
 			VK_CHECK_RESULT(res);
 			VK_SET_OBJECT_NAME(device->device, frame.completedFence, VK_OBJECT_TYPE_FENCE, "MGVK_Frame.completedFence[%d]", i);
+		}
 
+		for (int i = 0; i < device->swapchainCount; i++)
+		{
+			VkSemaphoreCreateInfo semaphore_create_info = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
 			auto& swap = device->swapchains[i];
 			res = vkCreateSemaphore(device->device, &semaphore_create_info, NULL, &swap.renderCompleteSemaphore);
 			VK_CHECK_RESULT(res);
@@ -2352,7 +2376,7 @@ void MGVK_RecreateSwapChain(
 	}
 
 
-	for (int i = 0; i < device->swapchainCount; i++)
+	for (int i = 0; i < device->framesInFlight; i++)
 	{
 		auto& frame = device->frames[i];
 		frame.image_index = -1;
@@ -2570,7 +2594,7 @@ void MGVK_PrepareFrame(MGG_GraphicsDevice* device)
 	for (size_t i = 0; i < device->frameStaging.size();)
 	{
 		auto& staged = device->frameStaging[i];
-		if (staged.first + device->swapchainCount > device->frame)
+		if (staged.first + device->framesInFlight > device->frame)
 		{
 			i++;
 			continue;
@@ -3012,10 +3036,8 @@ void MGG_GraphicsDevice_Present(MGG_GraphicsDevice* device, mgint currentFrame, 
 	assert(device != nullptr);
 	assert(syncInterval >= 0);
 	assert(currentFrame >= 0);
-	assert((device->frame % device->swapchainCount) == currentFrame);
+	assert((device->frame % device->framesInFlight) == currentFrame);
 
-
-	auto frameIndex = currentFrame % device->swapchainCount;
 
 	auto& frame = device->frames[device->frameIndex];
 	assert(frame.is_recording);
@@ -3104,7 +3126,7 @@ void MGG_GraphicsDevice_Present(MGG_GraphicsDevice* device, mgint currentFrame, 
 
 		// Increment to the next frame.
 		++device->frame;
-		device->frameIndex = device->frame % device->swapchainCount;
+		device->frameIndex = device->frame % device->framesInFlight;
 
 		// Get the next swap frame here so that any blocking
 		// waiting for the GPU to finish occurs during Present.
@@ -5512,7 +5534,7 @@ void MGG_SamplerState_Destroy(MGG_GraphicsDevice* device, MGG_SamplerState* stat
 }
 
 // Etervale fork: moves the discarded buffers that no frame in flight reads any more to the free list. Called when a frame
-// slot is about to record again, after its fence was waited: frame F's work is complete once frame F + swapchainCount
+// slot is about to record again, after its fence was waited: frame F's work is complete once frame F + framesInFlight
 // begins (in-order submission on one queue).
 static void MGVK_RecycleDiscardedBuffers(MGG_GraphicsDevice* device)
 {
@@ -5520,7 +5542,7 @@ static void MGVK_RecycleDiscardedBuffers(MGG_GraphicsDevice* device)
 	while (*link != nullptr)
 	{
 		auto buffer = *link;
-		if (buffer->used && buffer->frame + device->swapchainCount > device->frame)
+		if (buffer->used && buffer->frame + device->framesInFlight > device->frame)
 		{
 			link = &buffer->next;
 			continue;
@@ -5771,7 +5793,7 @@ void MGG_Buffer_SetData(MGG_GraphicsDevice* device, MGG_Buffer*& buffer, mgint o
 	// place: those draws must keep the old content, as in OpenGL, where SetData is ordered with the draws. The update goes
 	// to a renamed buffer that starts as a copy of the old one (a partial update keeps the rest). Upstream wrote the
 	// persistently mapped memory the GPU was reading.
-	bool inFlight = buffer->used && buffer->frame + device->swapchainCount > device->frame;
+	bool inFlight = buffer->used && buffer->frame + device->framesInFlight > device->frame;
 	mgbyte* previous = nullptr;
 	if (!discard && inFlight)
 	{

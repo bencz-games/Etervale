@@ -171,6 +171,9 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     `upstream/22-texture-create-no-wait.md`): its first layout transition goes into the recording frame's command
     buffer, marking the texture as used by that frame, or is submitted with a fence retired later, instead of waiting
     for the queue and the frames on it; an in-frame `SetData` marks the frame's use of the texture too.
+33. **Frames in flight apart from the images** (`framesInFlight`, `../issues/023-frames-in-flight.md`,
+    `upstream/23-frames-in-flight.md`): two frames in flight whatever the swapchain's image count (two images, measured
+    against three), and MAILBOX with vsync off where IMMEDIATE is missing.
 
 The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
 full, and a warning when two resources of one shader share a binding.
