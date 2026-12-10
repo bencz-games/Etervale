@@ -202,6 +202,31 @@ public sealed partial class PristonRenderer
         var shadowMeshes = new List<PreparedSkinnedMesh>();
         var shadowModels = new List<AnimatedModelRuntime>();
         PristonMaterialRuntime shadowMaterial = null;
+        // Each model's meshes with their bones moved to its place in the shared palette: CPU copies, on the thread pool.
+        var offsetMeshes = Task.Run(() =>
+        {
+            var offsets = new PreparedSkinnedMesh[models.Count][];
+            var offset = 0;
+            for (var index = 0; index < models.Count; index++)
+            {
+                var batches = models[index].Prepared.Batches;
+                offsets[index] = new PreparedSkinnedMesh[batches.Length];
+                for (var batch = 0; batch < batches.Length; batch++)
+                {
+                    offsets[index][batch] = OffsetBoneIndices(batches[batch].Mesh, offset);
+                }
+
+                offset += models[index].Prepared.BoneCount;
+            }
+
+            return offsets;
+        });
+        while (!offsetMeshes.IsCompleted)
+        {
+            yield return StreamingWork.Wait;
+        }
+
+        var offsetMeshesByModel = CompletedResult(offsetMeshes);
         var paletteOffset = 0;
         for (var modelIndex = 0; modelIndex < models.Count; modelIndex++)
         {
@@ -216,11 +241,12 @@ public sealed partial class PristonRenderer
             group.Models.Add(runtime);
             handle.AnimatedModels.Add(runtime);
 
-            foreach (var sourceBatch in source.Prepared.Batches)
+            for (var batchIndex = 0; batchIndex < source.Prepared.Batches.Length; batchIndex++)
             {
+                var sourceBatch = source.Prepared.Batches[batchIndex];
                 runtime.IncludeBindBounds(sourceBatch.Mesh.Bounds);
                 var material = _materialFactory.Create(source.Directory, sourceBatch.Material);
-                var mesh = OffsetBoneIndices(sourceBatch.Mesh, paletteOffset);
+                var mesh = offsetMeshesByModel[modelIndex][batchIndex];
                 if (CanMergeAnimated(material))
                 {
                     var key = CreateAnimatedMergeKey(material);
@@ -244,6 +270,8 @@ public sealed partial class PristonRenderer
             }
 
             paletteOffset += source.Prepared.BoneCount;
+            // A step per model: the materials and bone offsets of all of them made the first upload step a long one.
+            yield return new StreamingWork(StreamingStep.MaterialSetup, 0);
         }
 
         foreach (var item in pending)
@@ -262,9 +290,19 @@ public sealed partial class PristonRenderer
                 }
             }
 
-            var mesh = item.Meshes.Count == 1
-                ? item.Meshes[0]
-                : MergeSkinnedMeshes(item.Meshes);
+            var mesh = item.Meshes[0];
+            if (item.Meshes.Count > 1)
+            {
+                // The merge is CPU work: on the thread pool, between frames.
+                var merge = Task.Run(() => MergeSkinnedMeshes(item.Meshes));
+                while (!merge.IsCompleted)
+                {
+                    yield return StreamingWork.Wait;
+                }
+
+                mesh = CompletedResult(merge);
+            }
+
             var (vb, ib, primCount, vertCount, idxCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
                 [],
@@ -290,9 +328,18 @@ public sealed partial class PristonRenderer
 
         if (shadowMeshes.Count > 0)
         {
-            var mesh = shadowMeshes.Count == 1
-                ? shadowMeshes[0]
-                : MergeSkinnedMeshes(shadowMeshes);
+            var mesh = shadowMeshes[0];
+            if (shadowMeshes.Count > 1)
+            {
+                var merge = Task.Run(() => MergeSkinnedMeshes(shadowMeshes));
+                while (!merge.IsCompleted)
+                {
+                    yield return StreamingWork.Wait;
+                }
+
+                mesh = CompletedResult(merge);
+            }
+
             var (vb, ib, primitiveCount, vertexCount, indexCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
                 [],

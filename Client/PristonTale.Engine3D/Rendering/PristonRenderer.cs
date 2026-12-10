@@ -338,13 +338,21 @@ public sealed partial class PristonRenderer : IDisposable
         // footprint useful granularity.
         private const float CellSize = 1024f;
         private readonly Dictionary<(int X, int Z), List<PristonCornerVertex>> _cells = [];
+        // The triangles are binned when the cells are read (OrderedCells), in the order they were added, so a stage's
+        // streaming steps only keep the lists and the binning can run on the thread pool. The lists are not changed after.
+        private readonly List<List<PristonCornerVertex>> _added = [];
 
-        public int Count => _cells.Count;
+        public bool IsEmpty => _added.Count == 0 && _cells.Count == 0;
         public PristonMaterialRuntime Material { get; private set; }
 
         public void Add(PristonMaterialRuntime material, List<PristonCornerVertex> vertices)
         {
             Material ??= material;
+            _added.Add(vertices);
+        }
+
+        private void Bin(List<PristonCornerVertex> vertices)
+        {
             var source = CollectionsMarshal.AsSpan(vertices);
             for (var index = 0; index + 2 < source.Length; index += 3)
             {
@@ -367,6 +375,12 @@ public sealed partial class PristonRenderer : IDisposable
 
         public IEnumerable<List<PristonCornerVertex>> OrderedCells()
         {
+            foreach (var vertices in _added)
+            {
+                Bin(vertices);
+            }
+
+            _added.Clear();
             foreach (var cell in _cells.OrderBy(static pair => pair.Key.X).ThenBy(static pair => pair.Key.Z))
             {
                 yield return cell.Value;

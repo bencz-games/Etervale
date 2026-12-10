@@ -432,7 +432,7 @@ public sealed partial class PristonRenderer
 
     private void AddStaticShadowAggregate(RenderStageHandle handle, StaticShadowCollector collector)
     {
-        if (collector.Count == 0)
+        if (collector.IsEmpty)
         {
             return;
         }
@@ -449,14 +449,15 @@ public sealed partial class PristonRenderer
         StaticShadowCollector collector,
         PristonGpuMeshBuilder cpuBuilder)
     {
-        if (collector.Count == 0)
+        if (collector.IsEmpty)
         {
             yield break;
         }
 
-        var cells = collector.OrderedCells().Select(static cell => cell.ToArray()).ToArray();
+        // The binning and the cells' copies are CPU work: on the thread pool, between frames.
         var preparation = Task.Run(() =>
         {
+            var cells = collector.OrderedCells().Select(static cell => cell.ToArray()).ToArray();
             var prepared = new PristonGpuMeshBuilder.PreparedMesh[cells.Length];
             for (var index = 0; index < cells.Length; index++)
             {
