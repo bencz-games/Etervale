@@ -177,17 +177,20 @@ public sealed partial class PristonRenderer
     {
         var cpuBuilder = new PristonGpuMeshBuilder(null);
         var shadowCollector = new StaticShadowCollector();
-        var bakedLight = PristonStageBakedLight.For(stage);
+        // Built on the thread pool: on the render thread the stage's baked light held up the first upload step (18 ms in
+        // Ricarten).
+        var bakedLight = Task.Run(() => PristonStageBakedLight.For(stage));
         var lightField = Task.Run(() => PristonStageLightField.Build(stage));
-        var animatedPreparation = Task.Run(() =>
+        var animatedPreparation = Task.Run(async () =>
         {
+            var light = await bakedLight;
             // By reference: a cached model listed twice is prepared once, and the record is not hashed by value.
             var prepared = new Dictionary<PristonModel, PreparedAnimatedModel>(ReferenceEqualityComparer.Instance);
             foreach (var model in models)
             {
                 if (model.IsAnimated && !prepared.ContainsKey(model))
                 {
-                    prepared.Add(model, PrepareAnimatedModel(model, Matrix.Identity, bakedLight));
+                    prepared.Add(model, PrepareAnimatedModel(model, Matrix.Identity, light));
                 }
             }
 
@@ -245,7 +248,7 @@ public sealed partial class PristonRenderer
             }
             else
             {
-                var modelTask = Task.Run(() => WithBakedLight(PristonModelGeometry.BuildGroups(model, Matrix.Identity, Color.White), model.Materials, bakedLight));
+                var modelTask = Task.Run(async () => WithBakedLight(PristonModelGeometry.BuildGroups(model, Matrix.Identity, Color.White), model.Materials, await bakedLight));
                 while (!modelTask.IsCompleted)
                 {
                     yield return StreamingWork.Wait;
