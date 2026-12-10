@@ -196,8 +196,10 @@ physical sky and clouds, which the benchmark did not draw then. Re-measure after
 ## Debug keys (not saved)
 
 Anywhere, `F9` shows or hides the diagnostics at the top left, as the original's debug display
-(`GameClient.Diagnostics`: the frame rate and timing, the garbage collections of each generation and their pause since
-the last sample, and the screen's status); the window title stays "Etervale". In the gameplay screen
+(`GameClient.Diagnostics`: the frame rate and timing; the presentation's 95th percentile and, as their own 95th
+percentiles, its wait for the frame in flight (the GPU, or the display under vertical sync on NVIDIA), the next
+swapchain image's acquisition and `vkQueuePresentKHR` (`GraphicsDevice.PresentTimings`); the garbage collections of each
+generation and their pause since the last sample; and the screen's status); the window title stays "Etervale". In the gameplay screen
 (`GameplayScreen.UpdateDebugKeys`): `Ctrl+F3` adds the render statistics to those diagnostics, with the smoothed CPU
 milliseconds of the screen's steps (`GameplayFrameTimes`: scene update, presence, skills, HUD update, scene draw, HUD
 draw, target portrait), `Ctrl+F5`

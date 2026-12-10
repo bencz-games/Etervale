@@ -24,6 +24,7 @@
 
 #include <unordered_map>
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <deque>
 #include <vector>
@@ -390,6 +391,9 @@ struct MGG_GraphicsDevice
 	int32_t multiSampleCount = 0;
 	// Etervale fork (issues/025): an acquisition found the swapchain out of date; the next BeginFrame recreates it.
 	bool swapchainOutOfDate = false;
+	// Etervale fork (issue 029): the last Present's milliseconds in submitting the frame, in vkQueuePresentKHR, waiting
+	// for the next frame's fence and acquiring its swapchain image (MGG_GraphicsDevice_GetPresentTimings).
+	mgfloat presentTimings[4] = {};
 	// Etervale fork (issues/025): the back buffer of a frame without a swapchain image (its acquisition failed even after
 	// the recreation, while the window is still changing), created on its first bind with the back buffer's formats, and
 	// destroyed with the swapchain. The frame draws into it and presents nothing.
@@ -2646,8 +2650,10 @@ void MGVK_TryAcquireSwap(MGG_GraphicsDevice* device, MGVK_Frame& frame)
 	// Block and wait for the frame to be done rendering.
 	if (frame.is_rendering)
 	{
+		const auto waitStart = std::chrono::steady_clock::now();
 		res = vkWaitForFences(device->device, 1, &frame.completedFence, VK_TRUE, UINT64_MAX);
 		VK_CHECK_RESULT(res);
+		device->presentTimings[2] += std::chrono::duration<mgfloat, std::milli>(std::chrono::steady_clock::now() - waitStart).count();
 		frame.is_rendering = false;
 		MGVK_CollectFrameCapture(device, device->frameIndex);
 	}
@@ -2655,8 +2661,10 @@ void MGVK_TryAcquireSwap(MGG_GraphicsDevice* device, MGVK_Frame& frame)
 	// Do we need to get the next swapchain image?
 	if (device->swapchain != VK_NULL_HANDLE && frame.image_index == -1)
 	{
+		const auto acquireStart = std::chrono::steady_clock::now();
 		res = vkAcquireNextImageKHR(device->device, device->swapchain, UINT64_MAX,
 			frame.imageAcquiredSemaphore, VK_NULL_HANDLE, &frame.image_index);
+		device->presentTimings[3] += std::chrono::duration<mgfloat, std::milli>(std::chrono::steady_clock::now() - acquireStart).count();
 		// Etervale fork (issues/025): the index is undefined on failure, so the frame records without a swapchain image
 		// (Present submits it without presenting). An out-of-date swapchain is recreated at the next BeginFrame rather
 		// than here, in the middle of preparing the frame: the recreation waits for the device and prepares it again.
@@ -3180,6 +3188,11 @@ void MGG_GraphicsDevice_Present(MGG_GraphicsDevice* device, mgint currentFrame, 
 	MGVK_RecordFrameCapture(device, frame, device->frameIndex);
 
 	VkResult res;
+	// Etervale fork (issue 029): this Present's timings; the fence wait and the acquisition add theirs in
+	// MGVK_TryAcquireSwap when the next frame is prepared below.
+	const auto submitStart = std::chrono::steady_clock::now();
+	auto presentStart = submitStart;
+	device->presentTimings[0] = device->presentTimings[1] = device->presentTimings[2] = device->presentTimings[3] = 0.0f;
 
 	{
 		std::lock_guard lock(device->queueMutex);
@@ -3204,6 +3217,8 @@ void MGG_GraphicsDevice_Present(MGG_GraphicsDevice* device, mgint currentFrame, 
 		submitInfo.pSignalSemaphores = hasImage ? &device->swapchains[frame.image_index].renderCompleteSemaphore : nullptr;
 		res = vkQueueSubmit(device->queue, 1, &submitInfo, frame.completedFence);
 		VK_CHECK_RESULT(res);
+		presentStart = std::chrono::steady_clock::now();
+		device->presentTimings[0] = std::chrono::duration<mgfloat, std::milli>(presentStart - submitStart).count();
 
 		if (hasImage)
 		{
@@ -3215,6 +3230,7 @@ void MGG_GraphicsDevice_Present(MGG_GraphicsDevice* device, mgint currentFrame, 
 			presentInfo.pImageIndices = &frame.image_index;
 			res = vkQueuePresentKHR(device->queue, &presentInfo);
 		}
+		device->presentTimings[1] = std::chrono::duration<mgfloat, std::milli>(std::chrono::steady_clock::now() - presentStart).count();
 	}
 
 	// Cleanup any finished transfers as they may be
@@ -7406,7 +7422,20 @@ MG_EXPORT void MGG_GraphicsDevice_GetNativeHandles(const MGG_GraphicsDevice* dev
 // a stale build of the fork) would fail later at the first missing export, or worse, call an export whose arguments
 // changed. Bumped with every change of an exported function or of a behaviour the framework relies on, such as a
 // surface format's layout (monogame/issues/002-runtime-version.md).
-#define MGVK_ETERVALE_RUNTIME_VERSION 10
+#define MGVK_ETERVALE_RUNTIME_VERSION 11
+
+// Etervale fork (issue 029): the last Present's milliseconds, in order: submitting the frame's commands, in
+// vkQueuePresentKHR, waiting for the fence of the frame prepared next (submitted framesInFlight frames ago) and acquiring
+// its swapchain image. Under vertical sync the wait for the display lands in one of the last three, depending on the
+// driver: in the fence wait where the frame's submission waits for an image the display still holds (NVIDIA on
+// Windows).
+MG_EXPORT void MGG_GraphicsDevice_GetPresentTimings(MGG_GraphicsDevice* device, mgfloat* timings)
+{
+	assert(device != nullptr);
+	assert(timings != nullptr);
+	for (int i = 0; i < 4; i++)
+		timings[i] = device->presentTimings[i];
+}
 
 MG_EXPORT mgint MGG_Etervale_RuntimeVersion()
 {

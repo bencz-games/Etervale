@@ -33,13 +33,18 @@ internal sealed class RenderBenchmarkProbe : Game
         double UpdateMs,
         double DrawMs,
         double PresentMs,
+        double FrameWaitMs,
+        double AcquireMs,
+        double QueuePresentMs,
         long AllocatedBytes,
         bool SunShadowUpdated,
         int LampShadowMapsUpdated,
         int ShadowDrawCalls);
     private sealed record Distribution(double Mean, double P95, double P99, double Maximum);
     private sealed record RunResult(int Run, int Frames, double Seconds, double Fps, Distribution IntervalMs,
-        Distribution UpdateMs, Distribution DrawMs, Distribution PresentMs, double AllocatedBytesPerFrame,
+        Distribution UpdateMs, Distribution DrawMs, Distribution PresentMs, Distribution FrameWaitMs, Distribution AcquireMs,
+        Distribution QueuePresentMs,
+        double AllocatedBytesPerFrame,
         int SunShadowUpdates, int LampShadowMapUpdates, long ShadowDrawCalls, PristonRenderStats LastFrame,
         Dictionary<string, double> CpuSectionsMs, Dictionary<string, double> GpuSectionsMs, int GpuResultsMissed,
         double GpuTotalMs, GcActivity Gc);
@@ -431,11 +436,15 @@ internal sealed class RenderBenchmarkProbe : Game
 
         _frameBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
         var stats = _renderer.LastFrameStats;
+        var present = GraphicsDevice.PresentTimings;
         _samples[_count++] = new FrameSample(
             Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds,
             _updateMs,
             _drawMs,
             Stopwatch.GetElapsedTime(started, now).TotalMilliseconds,
+            present.FenceWait,
+            present.Acquire,
+            present.QueuePresent,
             _frameBytes,
             stats.SunShadowUpdated,
             stats.LampShadowMapsUpdated,
@@ -463,7 +472,9 @@ internal sealed class RenderBenchmarkProbe : Game
 
         var result = new RunResult(_results.Count + 1, _count, elapsed, _count / elapsed,
             Summarize(static frame => frame.IntervalMs), Summarize(static frame => frame.UpdateMs),
-            Summarize(static frame => frame.DrawMs), Summarize(static frame => frame.PresentMs), (double)bytes / _count,
+            Summarize(static frame => frame.DrawMs), Summarize(static frame => frame.PresentMs),
+            Summarize(static frame => frame.FrameWaitMs), Summarize(static frame => frame.AcquireMs),
+            Summarize(static frame => frame.QueuePresentMs), (double)bytes / _count,
             sunShadowUpdates, lampShadowMapUpdates, shadowDrawCalls, _renderer.LastFrameStats,
             _renderer.Profiler.CpuMeans(), _renderer.Profiler.GpuMeans(), _renderer.Profiler.GpuResultsMissed,
             _renderer.Profiler.GpuMean(RenderSection.Frame) + _renderer.Profiler.GpuMean(RenderSection.Compose), GcActivity.Now().Since(_gcStart));

@@ -234,7 +234,9 @@ when reading those assets is authorized. GPU probes:
 - Defaults without `[options]`: 60 s, 5 runs, hour 12, no orbit. `distance`, `pitch`, `focusX`, `focusZ` and `yaw` are
   floats; yaw is in radians (0 looks toward +Z, pi/2 toward -X).
 - The settings file must be a complete, valid client settings document with `maxFps` 0 and a windowed mode.
-- The JSON report holds frame, update, draw and present times; CPU time per render section (`CpuSectionsMs`); GPU time
+- The JSON report holds frame, update, draw and present times, and the present's wait for the frame in flight
+  (`FrameWaitMs`: the GPU, or the display under vertical sync on NVIDIA), its image acquisition (`AcquireMs`) and
+  `vkQueuePresentKHR` (`QueuePresentMs`, all from `GraphicsDevice.PresentTimings`); CPU time per render section (`CpuSectionsMs`); GPU time
   per pass from Vulkan timestamps (`GpuSectionsMs`, through the fork's `GpuTimestampPool`; `GpuTimestamps` is false when
   the device lacks them, and a frame that begins inside a render pass stays untimed); and the cost of each incremental
   stage-upload step (`StreamingUploadSteps`). `EffectiveMultiSampleCount` is the HDR scene target's sample count. Each

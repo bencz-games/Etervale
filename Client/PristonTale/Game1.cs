@@ -145,7 +145,8 @@ public class Game1 : Game
         var limit = _presentation.Requested.FrameLimit(IsActive);
         var ceiling = limit == 0 ? "unlimited" : limit.ToString();
         _client.Diagnostics = $"FPS {sample.FramesPerSecond:F0} (cap {ceiling}, VSync {(_presentation.VerticalSync ? "on" : "off")})"
-            + $"\nframe p95/p99 {sample.FrameP95Ms:F1}/{sample.FrameP99Ms:F1} ms, work {sample.WorkP95Ms:F1} ms, present {sample.PresentP95Ms:F1} ms,"
+            + $"\nframe p95/p99 {sample.FrameP95Ms:F1}/{sample.FrameP99Ms:F1} ms, work {sample.WorkP95Ms:F1} ms, present {sample.PresentP95Ms:F1} ms"
+            + $" (frame wait {sample.FrameWaitP95Ms:F1}, image {sample.AcquireP95Ms:F1}, queue {sample.QueuePresentP95Ms:F1}),"
             + $" pacing {sample.PacingP95Ms:F1} ms, {sample.AllocatedBytesPerFrame / 1024:F1} KB/frame, {collections}"
             + $"\n{GraphicsDevice.Viewport.Width}x{GraphicsDevice.Viewport.Height} | {_client.StatusText.Replace(" | ", "\n")}";
     }
@@ -180,7 +181,9 @@ public class Game1 : Game
         var started = Stopwatch.GetTimestamp();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         base.EndDraw();
-        _timing.RecordPresentation(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        var present = GraphicsDevice.PresentTimings;
+        _timing.RecordPresentation(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated,
+            new PresentParts(present.FenceWait, present.Acquire, present.QueuePresent));
         if (_shutdown is null)
         {
             _presentationController.CaptureWindowSize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);

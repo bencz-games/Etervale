@@ -77,3 +77,5 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
   `EffectParameterType.AccelerationStructure`.
 - `GraphicsDevice.Clear(Rectangle, ClearOptions, Vector4, float, int)` (`Graphics/GraphicsDevice.ClearRectangle.cs`,
   issue 028): clears a rectangle of the bound targets, so a tile of an atlas is cleared without drawing over it.
+- `GraphicsDevice.PresentTimings` (`Graphics/GraphicsDevice.PresentTimings.cs`, issue 029): the last `Present`'s
+  milliseconds in its submission, `vkQueuePresentKHR`, the next frame's fence wait and its image acquisition.

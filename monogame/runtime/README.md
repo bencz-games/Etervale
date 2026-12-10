@@ -193,6 +193,9 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
 38. **Rectangle clear** (`MGG_GraphicsDevice_ClearRectangle`, `../issues/028-rectangle-clear.md`; interface version
     10): clears a rectangle of the bound targets (`vkCmdClearAttachments`), so a tile of an atlas is cleared without
     drawing over it.
+39. **Present timings** (`MGG_GraphicsDevice_GetPresentTimings`, `../issues/029-present-timings.md`; interface version
+    11): the last `Present`'s milliseconds in its submission, `vkQueuePresentKHR`, the next frame's fence wait and its
+    image acquisition.
 
 The runtime also prints the swapchain image count and present mode, each uniform ring added past a frame's first, an
 early submission when a frame fills its four rings, and a warning when two resources of one shader share a binding.

@@ -12,7 +12,12 @@ public readonly record struct FrameTimingSample(
     int FramesOver60HzBudget,
     double PresentP95Ms,
     double PresentP99Ms,
-    double PacingP95Ms = 0);
+    double PacingP95Ms = 0,
+    double FrameWaitP95Ms = 0,
+    double AcquireP95Ms = 0,
+    double QueuePresentP95Ms = 0);
+
+public readonly record struct PresentParts(double FrameWaitMs, double AcquireMs, double QueuePresentMs);
 
 public sealed class FrameTiming
 {
@@ -22,6 +27,9 @@ public sealed class FrameTiming
     private readonly double[] _work = new double[Capacity];
     private readonly double[] _presentation = new double[Capacity];
     private readonly double[] _pacing = new double[Capacity];
+    private readonly double[] _frameWait = new double[Capacity];
+    private readonly double[] _acquire = new double[Capacity];
+    private readonly double[] _queuePresent = new double[Capacity];
     private readonly long[] _allocations = new long[Capacity];
     private readonly double[] _scratch = new double[Capacity];
     private int _count;
@@ -45,6 +53,9 @@ public sealed class FrameTiming
             _work[_next] = (_updateTicks + Math.Max(0, end - start)) * 1000d / Stopwatch.Frequency;
             _presentation[_next] = 0;
             _pacing[_next] = 0;
+            _frameWait[_next] = 0;
+            _acquire[_next] = 0;
+            _queuePresent[_next] = 0;
             _allocations[_next] = _updateBytes + Math.Max(0, allocatedBytes);
             _next = (_next + 1) % Capacity;
             _count = Math.Min(_count + 1, Capacity);
@@ -55,7 +66,9 @@ public sealed class FrameTiming
         _updateBytes = 0;
     }
 
-    public void RecordPresentation(long elapsedTicks, long allocatedBytes = 0)
+    // The presentation's parts (GraphicsDevice.PresentTimings, milliseconds): the wait for the frame in flight to complete,
+    // the next swapchain image's acquisition and vkQueuePresentKHR.
+    public void RecordPresentation(long elapsedTicks, long allocatedBytes = 0, PresentParts parts = default)
     {
         if (_count == 0)
         {
@@ -64,6 +77,9 @@ public sealed class FrameTiming
 
         var index = (_next + Capacity - 1) % Capacity;
         _presentation[index] = Math.Max(0, elapsedTicks) * 1000d / Stopwatch.Frequency;
+        _frameWait[index] = Math.Max(0, parts.FrameWaitMs);
+        _acquire[index] = Math.Max(0, parts.AcquireMs);
+        _queuePresent[index] = Math.Max(0, parts.QueuePresentMs);
         _allocations[index] += Math.Max(0, allocatedBytes);
     }
 
@@ -93,7 +109,8 @@ public sealed class FrameTiming
         var work = Percentiles(_work);
         var presentation = Percentiles(_presentation);
         sample = new FrameTimingSample(_count * 1000d / total, frames.P95, frames.P99, work.P95, work.P99,
-            (double)allocatedBytes / _count, overBudget, presentation.P95, presentation.P99, Percentiles(_pacing).P95);
+            (double)allocatedBytes / _count, overBudget, presentation.P95, presentation.P99, Percentiles(_pacing).P95,
+            Percentiles(_frameWait).P95, Percentiles(_acquire).P95, Percentiles(_queuePresent).P95);
         return true;
     }
 

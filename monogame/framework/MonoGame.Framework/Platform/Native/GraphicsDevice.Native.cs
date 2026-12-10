@@ -279,6 +279,8 @@ public partial class GraphicsDevice
 
     private unsafe void PlatformPresent()
     {
+        // Etervale fork (issue 029): a Present with no frame begun presents nothing and times nothing.
+        _presentTimed = _currentFrame >= 0;
         if (_currentFrame < 0)
             return;
 
