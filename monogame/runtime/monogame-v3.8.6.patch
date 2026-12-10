@@ -1916,16 +1916,17 @@
  	create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
  	create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
  
-@@ -5222,17 +5983,47 @@
+@@ -5222,17 +5983,50 @@
  	// Start the texture in optimal layout mode.
  	texture->optimal_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
  
 -	VkCommandBuffer cmd;
-+	// Etervale fork (issues/022): the first layout transition no longer waits for the queue, which holds the frames still
-+	// on the GPU, so creating a texture stalled the render thread for up to a frame. On the render thread while a frame
-+	// records it goes into the frame's command buffer, ahead of every later use as SetData's uploads do; otherwise it is
-+	// submitted with a fence and retired by MGVK_CleanupPendingTransfers. The barrier's second scope covers every command
-+	// later in submission order, so later draws and uploads wait for it.
++	// Etervale fork (issues/022): the first layout transition never waits for the queue, which holds the frames still on
++	// the GPU. On the render thread while a frame records it goes into the frame's command buffer, ahead of every later use
++	// in it, as SetData's uploads do, and the texture counts as used and uploaded by that frame (its destruction waits for
++	// the frame, GetData flushes it). Otherwise it is submitted with a fence and retired by MGVK_CleanupPendingTransfers.
++	// Later draws wait for the barrier (vertex and fragment stages, the later submissions in its second scope); later
++	// uploads and transitions of the image are ordered after it as layout transitions of one image are.
 +	if (std::this_thread::get_id() == device->renderThread && device->frameIndex < device->frames.size()
 +		&& device->frames[device->frameIndex].is_recording)
 +	{
@@ -1935,6 +1936,8 @@
 +		MGVK_CmdTransitionImageLayout(cmd, texture->image,
 +			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
 +			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
++		texture->frame = device->frame;
++		texture->uploadFrame = device->frame;
 +	}
 +	else
  	{
@@ -1948,12 +1951,12 @@
 +		MGVK_CmdTransitionImageLayout(transfer.cmd, texture->image,
  			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
  			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
-+		vkEndCommandBuffer(transfer.cmd);
++		VK_CHECK_RESULT(vkEndCommandBuffer(transfer.cmd));
  
 -		MGVK_ExecuteAndFreeCommandBuffer(device, cmd, device->transferPool);
 +		VkFenceCreateInfo fenceCreateInfo = {};
 +		fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-+		vkCreateFence(device->device, &fenceCreateInfo, nullptr, &transfer.done);
++		VK_CHECK_RESULT(vkCreateFence(device->device, &fenceCreateInfo, nullptr, &transfer.done));
 +		VK_SET_OBJECT_NAME(device->device, transfer.done, VK_OBJECT_TYPE_FENCE, "MGVK_Texture_Create.done");
 +
 +		std::lock_guard lock2(device->queueMutex);
@@ -1961,14 +1964,14 @@
 +		submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 +		submit.commandBufferCount = 1;
 +		submit.pCommandBuffers = &transfer.cmd;
-+		vkQueueSubmit(device->queue, 1, &submit, transfer.done);
++		VK_CHECK_RESULT(vkQueueSubmit(device->queue, 1, &submit, transfer.done));
 +		device->pendingTransfers.push_back(transfer);
  	}
 +
  	for (int i = 0; i < mipmaps; i++)
  		texture->layouts[i] = texture->optimal_layout;
  
-@@ -5288,10 +6079,20 @@
+@@ -5288,10 +6082,20 @@
                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                          VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -1990,7 +1993,7 @@
  		mggCreateImage(device, &create_info, texture);
  		VK_SET_OBJECT_NAME(device->device, texture->image, VK_OBJECT_TYPE_IMAGE, "MGG_Texture.image (RenderTarget id: %llu)", texture->id);
  
-@@ -5496,6 +6297,27 @@
+@@ -5496,6 +6300,29 @@
  	memcpy(dest, data, dataBytes);
  	vmaUnmapMemory(device->allocator, buffer.allocation);
  
@@ -2010,6 +2013,8 @@
 +		MGVK_CmdCopyBufferToImage(cmd, buffer.buffer, texture->image, x, y, z, level, slice, width, height, depth);
 +		MGVK_CmdTransitionImageLayout(cmd, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, texture->optimal_layout, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, slice, 1);
 +		texture->layouts[level] = texture->optimal_layout;
++		// Etervale fork (issues/022): the frame uses the texture, so its destruction waits for the frame.
++		texture->frame = device->frame;
 +		texture->uploadFrame = device->frame;
 +		device->frameStaging.push_back({ device->frame, buffer });
 +		return;
@@ -2018,7 +2023,7 @@
  	// Get a command buffer and fill it... only one thread at a time
  	// can do this.  Eventually we could have multiple transfer pools.
  	MGVK_Transfer transfer;
-@@ -5556,12 +6378,22 @@
+@@ -5556,12 +6383,22 @@
  
  	if (texture->isTarget)
  	{
@@ -2042,7 +2047,7 @@
  
  	MGG_Buffer buffer;
  	MGVK_BufferCreate(device, dataBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_CPU_ONLY, &buffer);
-@@ -5587,6 +6419,127 @@
+@@ -5587,6 +6424,127 @@
  		MGVK_BeginCommandBuffer(frame.commandBuffer);
  }
  
@@ -2170,7 +2175,7 @@
  MGG_InputLayout* MGG_InputLayout_Create(
  	MGG_GraphicsDevice* device,
  	MGG_Shader* vertexShader,
-@@ -5603,6 +6556,7 @@
+@@ -5603,6 +6561,7 @@
  	assert(elementCount >= 0);
  
  	auto layout = new MGG_InputLayout();
@@ -2178,7 +2183,7 @@
  
  	layout->bindings.resize(streamCount);
  	for (int i = 0; i < streamCount; i++)
-@@ -5619,7 +6573,11 @@
+@@ -5619,7 +6578,11 @@
  		const auto element = elements[i];
  		auto& attrib = layout->attributes[i];
  
@@ -2191,7 +2196,7 @@
  		attrib.binding = element.VertexBufferSlot;
  		attrib.format = ToVkFormat(element.Format);
  		attrib.offset = element.AlignedByteOffset;
-@@ -5642,9 +6600,42 @@
+@@ -5642,9 +6605,42 @@
  	if (layout == nullptr)
  		return;
  
@@ -2234,7 +2239,7 @@
  MGG_Shader* MGG_Shader_Create(MGG_GraphicsDevice* device, MGShaderStage stage, mgbyte* bytecode, mgint sizeInBytes)
  {
  	assert(device != nullptr);
-@@ -5676,6 +6667,22 @@
+@@ -5676,6 +6672,22 @@
  		sizeInBytes -= sizeof(VkDescriptorSetLayoutBinding) * count;
  	}
  
@@ -2257,7 +2262,7 @@
  	VkShaderModuleCreateInfo create_info = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
  	create_info.codeSize = sizeInBytes;
  	create_info.pCode = (uint32_t*)bytecode;
-@@ -5703,9 +6710,18 @@
+@@ -5703,9 +6715,18 @@
  		shader->poolInfo = nullptr;
  		shader->pool = nullptr;
  		shader->writes = nullptr;
@@ -2276,7 +2281,7 @@
  	VkDescriptorSetLayoutCreateInfo layoutInfo;
  	memset(&layoutInfo, 0, sizeof(layoutInfo));
  	layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-@@ -5743,15 +6759,61 @@
+@@ -5743,15 +6764,61 @@
  	// Pre-fill the free descriptor sets now.
  	MGVK_FillDescriptorSetCache(device, shader);
  
@@ -2342,7 +2347,7 @@
  		{
  			bufferInfo->buffer = NULL;
  			bufferInfo->offset = 0;
-@@ -5814,6 +6876,7 @@
+@@ -5814,6 +6881,7 @@
  		}
  	}
  
@@ -2350,7 +2355,7 @@
  	return shader;
  }
  
-@@ -5825,6 +6888,17 @@
+@@ -5825,6 +6893,17 @@
  	if (!shader)
  		return;
  
@@ -2368,7 +2373,7 @@
  	delete [] shader->bufferInfo;
  	delete [] shader->imageInfo;
  	delete [] shader->writes;
-@@ -6107,3 +7181,745 @@
+@@ -6107,3 +7186,745 @@
  	handles->QueueFamilyIndex = static_cast<mgint>(device->graphicsQueueFamily);
  	handles->QueueIndex       = 0;
  }

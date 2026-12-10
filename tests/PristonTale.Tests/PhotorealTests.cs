@@ -154,6 +154,13 @@ internal static class PhotorealTests
             Assert.Near(expected[k] / total, packed[k], 1e-6f);
         }
 
+        // A mesh batch keeps no vertices of its own, so the prepared mesh carries whether its vertex colours are opaque,
+        // which decides whether a blended pre-passed surface reads the colour under it.
+        var builder = new PristonGpuMeshBuilder(null!);
+        PristonCornerVertex Corner(float x, byte alpha) => new(new Vector3(x, 0f, 0f), new Color((byte)200, (byte)200, (byte)200, alpha), Vector2.Zero, Vector2.Zero, Vector2.Zero);
+        Assert.True(builder.PrepareStaticMesh([Corner(0f, 255), Corner(1f, 255), Corner(2f, 255)]).OpaqueVertices, "an opaque mesh was not opaque");
+        Assert.True(!builder.PrepareStaticMesh([Corner(0f, 255), Corner(1f, 200), Corner(2f, 255)]).OpaqueVertices, "a mesh with a translucent vertex counted as opaque");
+
         PristonTemporalAntiAliasing.ReconstructionWeights(Vector2.Zero, weights);
         Assert.True(weights[0].Y == weights[0].Z && weights[0].Z == weights[0].W && weights[0].W == weights[1].X
             && weights[0].X > weights[0].Y && weights[1].Y == weights[2].X, "an unjittered reconstruction is not centred and symmetric");

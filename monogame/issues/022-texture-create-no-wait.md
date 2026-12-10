@@ -16,9 +16,15 @@ texture waited for them, up to a frame.
 ## Change
 
 On the render thread while a frame records, the transition goes into the frame's command buffer (after ending its
-render pass), as `MGG_Texture_SetData`'s uploads do; elsewhere it is submitted with a fence and kept in
-`pendingTransfers`, which `MGVK_CleanupPendingTransfers` retires without waiting. The barrier's second scope covers
-every command later in submission order, so later draws and uploads of the texture wait for it.
+render pass), as `MGG_Texture_SetData`'s uploads do, and the texture counts as used and uploaded by that frame
+(`frame`, `uploadFrame`), so its destruction waits for the frame and `GetData` flushes the frame first; an in-frame
+`SetData` now marks `frame` too, which it did not. Elsewhere the transition is submitted with a fence and kept in
+`pendingTransfers`, which `MGVK_CleanupPendingTransfers` retires without waiting. Later draws wait for the barrier (its
+vertex and fragment stages, the later submissions in its second scope); later uploads and transitions of the image are
+ordered after it as layout transitions of one image are.
+
+Contract: a texture created on the render thread during a frame is filled from that thread. Another thread's `SetData`
+would be submitted at once, ahead of the frame that holds the creation's transition, which would then discard it.
 
 ## Test
 

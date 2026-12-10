@@ -177,8 +177,7 @@ public sealed partial class PristonRenderer
     {
         var cpuBuilder = new PristonGpuMeshBuilder(null);
         var shadowCollector = new StaticShadowCollector();
-        // Built on the thread pool: on the render thread the stage's baked light held up the first upload step (18 ms in
-        // Ricarten).
+        // Built on the thread pool (about 18 ms for Ricarten), so no upload step waits for it on the render thread.
         var bakedLight = Task.Run(() => PristonStageBakedLight.For(stage));
         var lightField = Task.Run(() => PristonStageLightField.Build(stage));
         var animatedPreparation = Task.Run(async () =>
@@ -212,9 +211,9 @@ public sealed partial class PristonRenderer
         }
 
         var groupsTask = Task.Run(() => BuildStageGroups(stage));
-        while (!groupsTask.IsCompleted)
+        foreach (var wait in WaitFor(groupsTask))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var step in AddGroupsIncrementally(
@@ -234,9 +233,9 @@ public sealed partial class PristonRenderer
             var directory = Path.GetDirectoryName(model.Path) ?? ".";
             if (model.IsAnimated)
             {
-                while (!animatedPreparation.IsCompleted)
+                foreach (var wait in WaitFor(animatedPreparation))
                 {
-                    yield return StreamingWork.Wait;
+                    yield return wait;
                 }
 
                 var prepared = CompletedResult(animatedPreparation)[model];
@@ -249,9 +248,9 @@ public sealed partial class PristonRenderer
             else
             {
                 var modelTask = Task.Run(async () => WithBakedLight(PristonModelGeometry.BuildGroups(model, Matrix.Identity, Color.White), model.Materials, await bakedLight));
-                while (!modelTask.IsCompleted)
+                foreach (var wait in WaitFor(modelTask))
                 {
-                    yield return StreamingWork.Wait;
+                    yield return wait;
                 }
 
                 foreach (var step in AddGroupsIncrementally(
@@ -272,9 +271,9 @@ public sealed partial class PristonRenderer
             yield return step;
         }
 
-        while (!lightField.IsCompleted)
+        foreach (var wait in WaitFor(lightField))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         handle.LightField = CompletedResult(lightField);
@@ -298,6 +297,15 @@ public sealed partial class PristonRenderer
         }
 
         return bounds;
+    }
+
+    // One PreparationWait step a frame until the task ends.
+    private static IEnumerable<StreamingWork> WaitFor(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            yield return new StreamingWork(StreamingStep.PreparationWait, 0, task);
+        }
     }
 
     private static T CompletedResult<T>(Task<T> task)
@@ -393,9 +401,9 @@ public sealed partial class PristonRenderer
 
             return batches;
         });
-        while (!preparation.IsCompleted)
+        foreach (var wait in WaitFor(preparation))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var prepared in CompletedResult(preparation))
@@ -466,9 +474,9 @@ public sealed partial class PristonRenderer
 
             return prepared;
         });
-        while (!preparation.IsCompleted)
+        foreach (var wait in WaitFor(preparation))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var prepared in CompletedResult(preparation))

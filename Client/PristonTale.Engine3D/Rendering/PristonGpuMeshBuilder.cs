@@ -13,11 +13,13 @@ internal sealed class PristonGpuMeshBuilder
         _graphicsDevice = graphicsDevice;
     }
 
+    // OpaqueVertices: every vertex colour has full alpha (Passes/Surface.fx takes it as the surface's opacity).
     internal sealed record PreparedMesh(
         PristonStaticVertex[] Vertices,
         int[] Indices,
         PristonMeshDiagnostics Diagnostics,
-        BoundingBox Bounds);
+        BoundingBox Bounds,
+        bool OpaqueVertices);
 
     public PristonGpuMesh CreateStaticMesh(PristonCornerVertex[] vertices)
     {
@@ -46,7 +48,8 @@ internal sealed class PristonGpuMeshBuilder
             BuildStaticVertices(uniqueVertices, indices),
             indices,
             CalculateDiagnostics(uniqueVertices, indices),
-            PristonBinaryUtil.BoundsFrom(vertices.Select(static vertex => vertex.Position)));
+            PristonBinaryUtil.BoundsFrom(vertices.Select(static vertex => vertex.Position)),
+            uniqueVertices.TrueForAll(static vertex => vertex.Color.A == byte.MaxValue));
     }
 
     internal static long EstimateBytes(PreparedMesh prepared)
@@ -75,7 +78,8 @@ internal sealed class PristonGpuMeshBuilder
                 prepared.Indices.Length,
                 hasNormals: true,
                 prepared.Diagnostics,
-                prepared.Bounds);
+                prepared.Bounds,
+                prepared.OpaqueVertices);
         }
         catch
         {

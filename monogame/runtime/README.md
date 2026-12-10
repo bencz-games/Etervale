@@ -169,7 +169,8 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     uploads; it is `VK_FORMAT_R16_SFLOAT`.
 32. **Creating a texture does not wait** (`MGVK_Texture_Create`, `../issues/022-texture-create-no-wait.md`,
     `upstream/22-texture-create-no-wait.md`): its first layout transition goes into the recording frame's command
-    buffer, or is submitted with a fence retired later, instead of waiting for the queue and the frames on it.
+    buffer, marking the texture as used by that frame, or is submitted with a fence retired later, instead of waiting
+    for the queue and the frames on it; an in-frame `SetData` marks the frame's use of the texture too.
 
 The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
 full, and a warning when two resources of one shader share a binding.

@@ -320,10 +320,9 @@ public sealed partial class PristonRenderer : IDisposable
     // Effects drawn between Draw and ComposeScene may sample it for soft particles.
     public Texture2D SceneLinearDepth => _prepassDrawn ? _sceneTargets.LinearDepth : null;
 
-    private readonly record struct StreamingWork(StreamingStep Step, long Bytes)
-    {
-        public static StreamingWork Wait => new(StreamingStep.PreparationWait, 0);
-    }
+    // Pending: the thread-pool task a PreparationWait step waits for, which a synchronous drain blocks on instead of
+    // polling.
+    private readonly record struct StreamingWork(StreamingStep Step, long Bytes, Task Pending = null);
 
     private sealed record PreparedStaticBatch(
         PristonMaterialRuntime Material,

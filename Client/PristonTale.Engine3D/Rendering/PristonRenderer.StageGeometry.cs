@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
@@ -149,6 +149,7 @@ public sealed partial class PristonRenderer
     {
         foreach (var step in AddAnimatedModelGroupsIncrementally(models, handle))
         {
+            step.Pending?.Wait();
         }
     }
 
@@ -221,9 +222,9 @@ public sealed partial class PristonRenderer
 
             return offsets;
         });
-        while (!offsetMeshes.IsCompleted)
+        foreach (var wait in WaitFor(offsetMeshes))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         var offsetMeshesByModel = CompletedResult(offsetMeshes);
@@ -270,7 +271,7 @@ public sealed partial class PristonRenderer
             }
 
             paletteOffset += source.Prepared.BoneCount;
-            // A step per model: the materials and bone offsets of all of them made the first upload step a long one.
+            // A step per model, so no step creates the materials of many.
             yield return new StreamingWork(StreamingStep.MaterialSetup, 0);
         }
 
@@ -290,18 +291,13 @@ public sealed partial class PristonRenderer
                 }
             }
 
-            var mesh = item.Meshes[0];
-            if (item.Meshes.Count > 1)
+            var mergedMesh = new StrongBox<PreparedSkinnedMesh>();
+            foreach (var wait in MergeOnPool(item.Meshes, mergedMesh))
             {
-                // The merge is CPU work: on the thread pool, between frames.
-                var merge = Task.Run(() => MergeSkinnedMeshes(item.Meshes));
-                while (!merge.IsCompleted)
-                {
-                    yield return StreamingWork.Wait;
-                }
-
-                mesh = CompletedResult(merge);
+                yield return wait;
             }
+
+            var mesh = mergedMesh.Value;
 
             var (vb, ib, primCount, vertCount, idxCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
@@ -328,17 +324,13 @@ public sealed partial class PristonRenderer
 
         if (shadowMeshes.Count > 0)
         {
-            var mesh = shadowMeshes[0];
-            if (shadowMeshes.Count > 1)
+            var mergedMesh = new StrongBox<PreparedSkinnedMesh>();
+            foreach (var wait in MergeOnPool(shadowMeshes, mergedMesh))
             {
-                var merge = Task.Run(() => MergeSkinnedMeshes(shadowMeshes));
-                while (!merge.IsCompleted)
-                {
-                    yield return StreamingWork.Wait;
-                }
-
-                mesh = CompletedResult(merge);
+                yield return wait;
             }
+
+            var mesh = mergedMesh.Value;
 
             var (vb, ib, primitiveCount, vertexCount, indexCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
@@ -404,6 +396,24 @@ public sealed partial class PristonRenderer
             material.Wind,
             material.Reflex,
             material.BlendState);
+    }
+
+    // The meshes as one (merged.Value): the merge is CPU work, so it runs on the thread pool between frames.
+    private static IEnumerable<StreamingWork> MergeOnPool(List<PreparedSkinnedMesh> meshes, StrongBox<PreparedSkinnedMesh> merged)
+    {
+        if (meshes.Count == 1)
+        {
+            merged.Value = meshes[0];
+            yield break;
+        }
+
+        var merge = Task.Run(() => MergeSkinnedMeshes(meshes));
+        foreach (var wait in WaitFor(merge))
+        {
+            yield return wait;
+        }
+
+        merged.Value = CompletedResult(merge);
     }
 
     private static PreparedSkinnedMesh MergeSkinnedMeshes(IReadOnlyList<PreparedSkinnedMesh> meshes)

@@ -13,7 +13,8 @@ internal sealed class PristonGpuMesh : IDisposable
         int indexCount,
         bool hasNormals,
         PristonMeshDiagnostics diagnostics,
-        BoundingBox bounds)
+        BoundingBox bounds,
+        bool opaqueVertices)
     {
         VertexBuffer = vertexBuffer;
         IndexBuffer = indexBuffer;
@@ -23,6 +24,7 @@ internal sealed class PristonGpuMesh : IDisposable
         HasNormals = hasNormals;
         Diagnostics = diagnostics;
         Bounds = bounds;
+        OpaqueVertices = opaqueVertices;
     }
 
     public VertexBuffer VertexBuffer { get; }
@@ -33,6 +35,8 @@ internal sealed class PristonGpuMesh : IDisposable
     public bool HasNormals { get; }
     public PristonMeshDiagnostics Diagnostics { get; }
     public BoundingBox Bounds { get; }
+    // Every vertex colour has full alpha (PristonGpuMeshBuilder.PreparedMesh).
+    public bool OpaqueVertices { get; }
 
     public void Dispose()
     {

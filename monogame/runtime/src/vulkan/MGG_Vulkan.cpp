@@ -5983,11 +5983,12 @@ static MGG_Texture* MGVK_Texture_Create(
 	// Start the texture in optimal layout mode.
 	texture->optimal_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-	// Etervale fork (issues/022): the first layout transition no longer waits for the queue, which holds the frames still
-	// on the GPU, so creating a texture stalled the render thread for up to a frame. On the render thread while a frame
-	// records it goes into the frame's command buffer, ahead of every later use as SetData's uploads do; otherwise it is
-	// submitted with a fence and retired by MGVK_CleanupPendingTransfers. The barrier's second scope covers every command
-	// later in submission order, so later draws and uploads wait for it.
+	// Etervale fork (issues/022): the first layout transition never waits for the queue, which holds the frames still on
+	// the GPU. On the render thread while a frame records it goes into the frame's command buffer, ahead of every later use
+	// in it, as SetData's uploads do, and the texture counts as used and uploaded by that frame (its destruction waits for
+	// the frame, GetData flushes it). Otherwise it is submitted with a fence and retired by MGVK_CleanupPendingTransfers.
+	// Later draws wait for the barrier (vertex and fragment stages, the later submissions in its second scope); later
+	// uploads and transitions of the image are ordered after it as layout transitions of one image are.
 	if (std::this_thread::get_id() == device->renderThread && device->frameIndex < device->frames.size()
 		&& device->frames[device->frameIndex].is_recording)
 	{
@@ -5997,6 +5998,8 @@ static MGG_Texture* MGVK_Texture_Create(
 		MGVK_CmdTransitionImageLayout(cmd, texture->image,
 			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
 			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
+		texture->frame = device->frame;
+		texture->uploadFrame = device->frame;
 	}
 	else
 	{
@@ -6008,11 +6011,11 @@ static MGG_Texture* MGVK_Texture_Create(
 		MGVK_CmdTransitionImageLayout(transfer.cmd, texture->image,
 			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
 			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
-		vkEndCommandBuffer(transfer.cmd);
+		VK_CHECK_RESULT(vkEndCommandBuffer(transfer.cmd));
 
 		VkFenceCreateInfo fenceCreateInfo = {};
 		fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-		vkCreateFence(device->device, &fenceCreateInfo, nullptr, &transfer.done);
+		VK_CHECK_RESULT(vkCreateFence(device->device, &fenceCreateInfo, nullptr, &transfer.done));
 		VK_SET_OBJECT_NAME(device->device, transfer.done, VK_OBJECT_TYPE_FENCE, "MGVK_Texture_Create.done");
 
 		std::lock_guard lock2(device->queueMutex);
@@ -6020,7 +6023,7 @@ static MGG_Texture* MGVK_Texture_Create(
 		submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 		submit.commandBufferCount = 1;
 		submit.pCommandBuffers = &transfer.cmd;
-		vkQueueSubmit(device->queue, 1, &submit, transfer.done);
+		VK_CHECK_RESULT(vkQueueSubmit(device->queue, 1, &submit, transfer.done));
 		device->pendingTransfers.push_back(transfer);
 	}
 
@@ -6313,6 +6316,8 @@ void MGG_Texture_SetData(MGG_GraphicsDevice* device, MGG_Texture* texture, mgint
 		MGVK_CmdCopyBufferToImage(cmd, buffer.buffer, texture->image, x, y, z, level, slice, width, height, depth);
 		MGVK_CmdTransitionImageLayout(cmd, texture->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, texture->optimal_layout, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, slice, 1);
 		texture->layouts[level] = texture->optimal_layout;
+		// Etervale fork (issues/022): the frame uses the texture, so its destruction waits for the frame.
+		texture->frame = device->frame;
 		texture->uploadFrame = device->frame;
 		device->frameStaging.push_back({ device->frame, buffer });
 		return;

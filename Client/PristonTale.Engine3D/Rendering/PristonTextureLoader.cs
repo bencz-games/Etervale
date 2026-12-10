@@ -16,6 +16,7 @@ public sealed class PristonTextureLoader : IDisposable
     private readonly ConcurrentDictionary<string, Texture2D> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<PreparedTexture>>> _preparing = new(StringComparer.OrdinalIgnoreCase);
     private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
+    private readonly HashSet<Texture2D> _opaque = [];
     // The classic alpha-test reference value.
     internal const byte AlphaCutoffByte = 60;
     private Texture2D _white;
@@ -31,7 +32,6 @@ public sealed class PristonTextureLoader : IDisposable
         _format = displayReferred ? SurfaceFormat.Color : SurfaceFormat.ColorSRgb;
     }
 
-    private readonly HashSet<Texture2D> _opaque = [];
     public Texture2D White => _white;
 
     // Whether every texel of a texture this loader made has full alpha, so a surface sampling it takes its alpha from
