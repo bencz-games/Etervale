@@ -70,7 +70,8 @@ Everything the build needs is in the repository except SDL2 and FAudio, which ar
 9. **Uniform buffer full before `Present`.** Every draw appends its constants to the frame's 32 MB uniform buffer,
    which starts over only at `Present`. Rendering the scene several times before one `Present` (a colour-chart
    capture: 8 frames per display transform) ran past its end, and in release the constants were silently not written
-   (every measurement black). With less than 1 MB left, the commands so far are now submitted and the buffer starts over.
+   (every measurement black). With less than 1 MB left, the commands so far were submitted and the buffer started over;
+   change 36 moves the frame to another ring first.
 10. **Exact-match descriptor set cache.** The descriptor sets were cached by a 32-bit hash of the bound texture and
     sampler ids alone, like the state caches of change 6: a collision bound another draw's textures. Each set now keeps
     its full key, and the lookup compares it.
@@ -183,9 +184,12 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     swapchain at the next `BeginFrame` (an off-screen back buffer meanwhile), mapped memory is coherent, the instance
     asks for up to Vulkan 1.3, the depth clamp, fill mode and BC features are enabled where supported, and the back
     buffer read waits on and signals its semaphores once.
+36. **Uniform rings** (`MGVK_EnsureUniformSpace`, `../issues/026-uniform-rings.md`, `upstream/26-uniform-rings.md`): a
+    frame whose constants outgrow its 32 MB ring goes on in another ring, kept for later frames (at most four per frame
+    in flight), instead of submitting its commands and waiting for them; the descriptor key holds the ring.
 
-The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
-full, and a warning when two resources of one shader share a binding.
+The runtime also prints the swapchain image count and present mode, each uniform ring added past a frame's first, an
+early submission when a frame fills its four rings, and a warning when two resources of one shader share a binding.
 
 ## Building
 

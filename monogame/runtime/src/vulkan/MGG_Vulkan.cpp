@@ -225,6 +225,10 @@ struct MGVK_Frame
 	uint32_t image_index = -1;
 	uint32_t uniformOffset = 0;
 	MGG_Buffer* uniforms = nullptr;
+	// Etervale fork (issues/026): the frame's uniform rings, uniforms being rings[ring]. A frame whose constants outgrow a
+	// ring goes on in the next one (created once, then kept) instead of submitting its commands and waiting for them.
+	std::vector<MGG_Buffer*> rings;
+	uint32_t ring = 0;
 	VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
 	VkSemaphore imageAcquiredSemaphore = VK_NULL_HANDLE;
 	VkFence completedFence = VK_NULL_HANDLE;
@@ -562,8 +566,9 @@ struct MGVK_DescriptorInfo
 {
 	FrameCounter frame;
 	VkDescriptorSet set;
-	// Etervale fork: what the set was written for (frame index, slot masks, texture and sampler ids per used slot), so a
-	// lookup compares the full key and a 32-bit hash collision cannot hand back a set with another draw's textures.
+	// Etervale fork: what the set was written for (frame index and uniform ring, slot masks, texture and sampler ids per
+	// used slot), so a lookup compares the full key and a 32-bit hash collision cannot hand back a set with another draw's
+	// textures.
 	std::vector<uint64_t> key;
 };
 
@@ -701,6 +706,7 @@ static void MGVK_CmdTransitionImageLayout(
 	uint32_t layerCount = 1);
 static void MGVK_FlushCommands(MGG_GraphicsDevice* device, MGVK_Frame& frame);
 static void MGVK_PrepareFrame(MGG_GraphicsDevice* device);
+static void MGVK_AddUniformRing(MGG_GraphicsDevice* device, MGVK_Frame& frame);
 static void MGVK_CleanupPendingTransfers(MGG_GraphicsDevice* device);
 static void MGVK_WaitPendingTransfers(MGG_GraphicsDevice* device, MGG_Texture* texture);
 static void MGVK_RecordFrameCapture(MGG_GraphicsDevice* device, MGVK_Frame& frame, size_t slot);
@@ -2306,8 +2312,8 @@ void MGVK_RecreateSwapChain(
 				auto& frame = device->frames[i];
 				vkDestroySemaphore(device->device, frame.imageAcquiredSemaphore, nullptr);
 				vkDestroyFence(device->device, frame.completedFence, nullptr);
-				if (frame.uniforms)
-					MGG_Buffer_Destroy(device, frame.uniforms);
+				for (auto ring : frame.rings)	// Etervale fork (issues/026)
+					MGG_Buffer_Destroy(device, ring);
 				MGVK_DestroyFrameResources(device, i, true);
 			}
 
@@ -2710,11 +2716,10 @@ void MGVK_PrepareFrame(MGG_GraphicsDevice* device)
 	MGVK_DestroyFrameResources(device, device->frame, false);
 
 	frame.uniformOffset = 0;
-	if (frame.uniforms == NULL)
-	{
-		frame.uniforms = MGVK_Buffer_Create(device, MGBufferType::Constant, 32 * 1024 * 1024, true);
-		VK_SET_OBJECT_NAME(device->device, frame.uniforms->buffer, VK_OBJECT_TYPE_BUFFER, "MGVK_FrameState.uniforms->buffer");
-	}
+	frame.ring = 0;	// Etervale fork (issues/026)
+	if (frame.rings.empty())
+		MGVK_AddUniformRing(device, frame);
+	frame.uniforms = frame.rings[0];
 
 	MGVK_BeginCommandBuffer(frame.commandBuffer);
 
@@ -4126,7 +4131,9 @@ static void MGVK_BindShaderResources(MGG_GraphicsDevice* device, FrameCounter cu
 	// First generate a hash of the new state, and the full key it stands for (Etervale fork).
 	uint64_t key[4 + 2 * MAX_TEXTURE_SLOTS + MAX_TEXTURE_SLOTS + MGVK_MAX_UAV_SLOTS];
 	int keyLength = 0;
-	key[keyLength++] = (uint64_t)device->frameIndex;
+	// Etervale fork (issues/026): a set with a uniform binding points into one ring; sets without one fit every ring.
+	const uint32_t ring = shader->uniformSlots != 0 ? frame.ring : 0;
+	key[keyLength++] = (uint64_t)device->frameIndex | ((uint64_t)ring << 32);
 	key[keyLength++] = shader->uniformSlots;
 	key[keyLength++] = shader->textureSlots;
 	uint32_t hash = MG_ComputeHash(shader->uniformSlots);
@@ -4202,10 +4209,9 @@ static void MGVK_BindShaderResources(MGG_GraphicsDevice* device, FrameCounter cu
 	// bound to the descriptor set. If we don't, some frame will use the
 	// wrong buffer if the descriptor is retrieved from the cache (and will
 	// result in flickers/broken rendering).
-	//
-	// TO DO: refactor the descriptor cache and uniforms buffer handling so
-	// that we don't create twice as much descriptor due to this.
+	// Etervale fork (issues/026): and the ring, which is a buffer of its own.
 	hash = MG_ComputeHash(device->frameIndex, hash);
+	hash = MG_ComputeHash(ring, hash);
 
 	// Do we have this same descriptor cached? (Etervale fork: the hash only narrows the search; the key decides.)
 	info = nullptr;
@@ -4679,27 +4685,55 @@ static int MGVK_GetIndexCount(MGPrimitiveType primitiveType, mgint primitiveCoun
 	}
 }
 
-// Etervale fork: every draw appends its constants to the frame's uniform buffer (32 MB), which only starts over at Present.
+// Etervale fork (issues/026): one more 32 MB uniform ring for the frame; each frame in flight keeps at most four
+// (128 MB), from the first frame that needed them on.
+static const uint32_t MGVK_MaxUniformRings = 4;
+
+static void MGVK_AddUniformRing(MGG_GraphicsDevice* device, MGVK_Frame& frame)
+{
+	auto ring = MGVK_Buffer_Create(device, MGBufferType::Constant, 32 * 1024 * 1024, true);
+	VK_SET_OBJECT_NAME(device->device, ring->buffer, VK_OBJECT_TYPE_BUFFER, "MGVK_FrameState.uniforms->buffer (ring %zu)", frame.rings.size());
+	frame.rings.push_back(ring);
+	if (frame.rings.size() > 1)
+		printf("Frame %llu outgrew %zu uniform ring(s): one more is kept for the frames after\n", (unsigned long long)device->frame, frame.rings.size() - 1);
+}
+
+// Etervale fork: every draw appends its constants to the frame's uniform ring (32 MB), which only starts over at Present.
 // Rendering several frames' worth of draws before one Present (a capture that renders the scene repeatedly into an
 // off-screen target) ran past its end: the constants were not written and the dynamic offsets pointed beyond the buffer
-// (VUID-vkCmdBindDescriptorSets-pDescriptorSets-01979). When less than a draw's worth is left, the commands recorded so
-// far are submitted and waited for, and the buffer starts over; the next draw rebinds everything.
+// (VUID-vkCmdBindDescriptorSets-pDescriptorSets-01979). When less than a draw's worth is left, the frame goes on in its
+// next ring (issues/026). Past MGVK_MaxUniformRings (a capture drawing the scene many times before one Present) the
+// commands so far are submitted and waited for, and the frame starts over in its first ring.
 static void MGVK_EnsureUniformSpace(MGG_GraphicsDevice* device, MGVK_Frame& frame)
 {
 	const mgint reserve = 1024 * 1024;
 	if (frame.uniforms == nullptr || (mgint)frame.uniformOffset + reserve <= frame.uniforms->dataSize)
 		return;
 
-	static int reported = 0;
-	if (reported < 5)
+	// Etervale fork (issues/026): every stage copies its constants into the new ring and binds a set written for it (the
+	// descriptor key holds the ring): a dirty pipeline marks every stage dirty.
+	if (frame.ring + 1 < MGVK_MaxUniformRings)
 	{
-		reported++;
-		printf("Uniform buffer full in frame %llu: the commands so far are submitted early\n", (unsigned long long)device->frame);
+		frame.ring++;
+		if (frame.ring == frame.rings.size())
+			MGVK_AddUniformRing(device, frame);
 	}
-	MGVK_FlushCommands(device, frame);
-	MGVK_BeginCommandBuffer(frame.commandBuffer);
+	else
+	{
+		static int reported = 0;
+		if (reported < 5)
+		{
+			reported++;
+			printf("Frame %llu filled %u uniform rings: the commands so far are submitted early\n",
+				(unsigned long long)device->frame, MGVK_MaxUniformRings);
+		}
+		MGVK_FlushCommands(device, frame);
+		MGVK_BeginCommandBuffer(frame.commandBuffer);
+		frame.ring = 0;
+		device->renderTargetDirty = true;
+	}
+	frame.uniforms = frame.rings[frame.ring];
 	frame.uniformOffset = 0;
-	device->renderTargetDirty = true;
 	device->pipelineStateDirty = true;
 }
 
@@ -7827,7 +7861,7 @@ static bool MGVK_BeginDispatch(MGG_GraphicsDevice* device, MGVK_Frame*& frameOut
 	auto& frame = device->frames[device->frameIndex];
 	assert(frame.is_recording);
 
-	// The constants are appended to the frame's uniform buffer as for a draw (and it may be submitted early when full).
+	// The constants are appended to the frame's uniform ring as for a draw (MGVK_EnsureUniformSpace).
 	MGVK_EnsureUniformSpace(device, frame);
 
 	auto cmd = frame.commandBuffer;

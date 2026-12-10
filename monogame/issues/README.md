@@ -37,3 +37,4 @@ upstream notes, in `../upstream/`.
 | 023 | [frames-in-flight](023-frames-in-flight.md) | runtime |
 | 024 | [constant-buffer-dirty](024-constant-buffer-dirty.md) | runtime |
 | 025 | [device-robustness](025-device-robustness.md) | runtime |
+| 026 | [uniform-rings](026-uniform-rings.md) | runtime |
