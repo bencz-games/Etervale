@@ -7,7 +7,8 @@ using PristonTale.Engine3D.IO;
 namespace PristonTale.Gameplay.Effects;
 
 // Skill and effect sounds by asset path. Files are read and decoded on a worker; the sound objects are created on the
-// game thread in Update, so playing a sound never waits for disk. A sound that is not ready yet is skipped.
+// game thread in Update, at least one and then as many as fit in CreateBudget a frame, so playing a sound never waits for
+// disk and a preload of hundreds (entering the world) spreads over frames. A sound that is not ready yet is skipped.
 public sealed class SkillSoundBank : IDisposable
 {
     private readonly string _assetRoot;
@@ -15,6 +16,7 @@ public sealed class SkillSoundBank : IDisposable
     private readonly Dictionary<string, SoundEffect> _ready = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<(string Path, byte[] Wave)> _decoded = new();
     private readonly HashSet<string> _requested = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan CreateBudget = TimeSpan.FromMilliseconds(1);
 
     public SkillSoundBank(string assetRoot, IClientLog log)
     {
@@ -58,10 +60,15 @@ public sealed class SkillSoundBank : IDisposable
 
     public void Update()
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         while (_decoded.TryDequeue(out var entry))
         {
             using var stream = new MemoryStream(entry.Wave, writable: false);
             _ready[entry.Path] = SoundEffect.FromStream(stream);
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started) >= CreateBudget)
+            {
+                break;
+            }
         }
     }
 
