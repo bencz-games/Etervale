@@ -255,6 +255,13 @@ if (args.Length == 4 && args[0] == "--capture-shadows")
     return 0;
 }
 
+if (args.Length == 4 && args[0] == "--capture-motion")
+{
+    using var probe = new MotionCaptureProbe(args[1], args[2], args[3]);
+    probe.Run();
+    return 0;
+}
+
 if (args.Length is 4 or 5 && args[0] == "--capture-weather")
 {
     var renderScale = args.Length == 5 ? int.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture) : 100;

@@ -503,7 +503,9 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 ## Anti-aliasing
 
 - **TAA** (`Post/PristonTemporalAntiAliasing.cs`): Halton (2, 3) jitter of 8 samples; current weight 0.08 at rest to
-  0.25 at 8 px/frame; variance clip gamma 1.25 over the 3x3 neighbourhood (a 5-tap cross left jittered stone and
+  0.35 at 3 px/frame, the ramp starting at 0.5 px (`StillSpeed`: leaves swaying and water rippling keep the weight at
+  rest, where a heavier current frame shows the jitter as a pulse); a camera following a walking character keeps 79 %
+  of the still frame's high-frequency detail (`--capture-motion`); variance clip gamma 1.25 over the 3x3 neighbourhood (a 5-tap cross left jittered stone and
   gold trims shimmering); Gaussian reconstruction of the current frame with sharpness 5 (a third of a pixel); the
   final pass's sharpening gets 0.4 more (capped at 1), since the average of the jittered frames keeps only about two
   thirds of fine texture contrast; depth tolerance 0.06; motion of skinned actors from the previous bone

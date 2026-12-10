@@ -11,10 +11,12 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
 {
     public const string Asset = "Effects/PostTemporal";
     public const int JitterSamples = 8;
-    // Weight of this frame at rest and at MovingSpeed pixels of motion per frame.
+    // Weight of this frame at rest and at MovingSpeed pixels of motion per frame (the ramp starts at PostTemporal.fx
+    // StillSpeed): a camera following a walking character moves two or three pixels a frame, and a light current weight
+    // there leaves most of each pixel to a history resampled frame after frame, which blurs it.
     public const float RestWeight = 0.08f;
-    public const float MovingWeight = 0.25f;
-    public const float MovingSpeed = 8f;
+    public const float MovingWeight = 0.35f;
+    public const float MovingSpeed = 3f;
     public const float VarianceGamma = 1.25f;
     // Sharpness of the Gaussian reconstruction of the current frame (per pixel squared): a standard deviation of a third
     // of a pixel, so the frame adds little blur to the jitter's own spread over the pixel.

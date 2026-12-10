@@ -54,6 +54,10 @@ SamplerState HistorySampler : register(s3) = sampler_state
 };
 
 static const float FoliageWeight = 0.3;
+// Motion below this (px per frame) keeps the weight at rest: leaves swaying in the wind and rippling water move a
+// fraction of a pixel, and a heavier current frame there shows each frame's jitter as a pulse; a camera following a
+// walking character moves two or three.
+static const float StillSpeed = 0.5;
 static const float FoliageGamma = 0.9;
 static const float2 Diagonals[4] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1) };
 static const float2 Neighbourhood[9] =
@@ -183,14 +187,14 @@ ResolveOut Blend(float2 uv, float2 texel, float3 filtered, float3 mean, float3 s
     float speed = length((uv - previousUv) * TexelSize.zw);
     float4 history = speed < 0.05 ? HistoryAt(previousUv) : SampleHistory(previousUv);
     float3 historyColour = Compress(Expand(history.rgb) * HistoryParams.x);
-    float currentWeight = lerp(BlendParams.x, BlendParams.y, saturate(speed / BlendParams.z));
+    float moving = saturate((speed - StillSpeed) / (BlendParams.z - StillSpeed));
+    float currentWeight = lerp(BlendParams.x, BlendParams.y, moving);
     float gamma = BlendParams.w;
     // Foliage: thin cut-outs over what is behind them; moving, a long history smears leaves into the gaps (a ghosted,
     // see-through canopy), so this frame weighs more and the box is tighter in step with the speed. At rest they keep the
     // long history: a heavy current frame would show each frame's jitter over the leaves' fine texture as a pulse.
     if (foliage)
     {
-        float moving = saturate(speed / BlendParams.z);
         currentWeight = max(currentWeight, FoliageWeight * moving);
         gamma = lerp(gamma, min(gamma, FoliageGamma), moving);
     }
