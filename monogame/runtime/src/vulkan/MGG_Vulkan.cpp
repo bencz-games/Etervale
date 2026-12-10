@@ -5983,17 +5983,47 @@ static MGG_Texture* MGVK_Texture_Create(
 	// Start the texture in optimal layout mode.
 	texture->optimal_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-	VkCommandBuffer cmd;
+	// Etervale fork (issues/022): the first layout transition no longer waits for the queue, which holds the frames still
+	// on the GPU, so creating a texture stalled the render thread for up to a frame. On the render thread while a frame
+	// records it goes into the frame's command buffer, ahead of every later use as SetData's uploads do; otherwise it is
+	// submitted with a fence and retired by MGVK_CleanupPendingTransfers. The barrier's second scope covers every command
+	// later in submission order, so later draws and uploads wait for it.
+	if (std::this_thread::get_id() == device->renderThread && device->frameIndex < device->frames.size()
+		&& device->frames[device->frameIndex].is_recording)
 	{
-		std::lock_guard lock(device->transferMutex);
-
-		cmd = MGVK_BeginNewCommandBuffer(device, device->transferPool);
+		auto cmd = device->frames[device->frameIndex].commandBuffer;
+		MGVK_EndRenderPass(device, cmd);
+		device->renderTargetDirty = true;
 		MGVK_CmdTransitionImageLayout(cmd, texture->image,
 			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
 			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
-
-		MGVK_ExecuteAndFreeCommandBuffer(device, cmd, device->transferPool);
 	}
+	else
+	{
+		std::lock_guard lock(device->transferMutex);
+
+		MGVK_Transfer transfer = {};
+		transfer.owner = texture;
+		transfer.cmd = MGVK_BeginNewCommandBuffer(device, device->transferPool);
+		MGVK_CmdTransitionImageLayout(transfer.cmd, texture->image,
+			VK_IMAGE_LAYOUT_UNDEFINED, texture->optimal_layout,
+			VK_IMAGE_ASPECT_COLOR_BIT, 0, mipmaps, 0, slices);
+		vkEndCommandBuffer(transfer.cmd);
+
+		VkFenceCreateInfo fenceCreateInfo = {};
+		fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+		vkCreateFence(device->device, &fenceCreateInfo, nullptr, &transfer.done);
+		VK_SET_OBJECT_NAME(device->device, transfer.done, VK_OBJECT_TYPE_FENCE, "MGVK_Texture_Create.done");
+
+		std::lock_guard lock2(device->queueMutex);
+		VkSubmitInfo submit = {};
+		submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		submit.commandBufferCount = 1;
+		submit.pCommandBuffers = &transfer.cmd;
+		vkQueueSubmit(device->queue, 1, &submit, transfer.done);
+		device->pendingTransfers.push_back(transfer);
+	}
+
 	for (int i = 0; i < mipmaps; i++)
 		texture->layouts[i] = texture->optimal_layout;
 

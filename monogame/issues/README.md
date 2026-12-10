@@ -33,3 +33,4 @@ upstream notes, in `../upstream/`.
 | 019 | [mono-pan](019-mono-pan.md) | runtime |
 | 020 | [array-parameter-copy](020-array-parameter-copy.md) | framework |
 | 021 | [half-single-format](021-half-single-format.md) | runtime |
+| 022 | [texture-create-no-wait](022-texture-create-no-wait.md) | runtime |

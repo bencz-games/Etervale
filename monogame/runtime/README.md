@@ -167,6 +167,9 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
 31. **HalfSingle is one 16-bit float** (`ToVkFormat`, `../issues/021-half-single-format.md`,
     `upstream/21-half-single-format.md`; interface version 8, since the game's clouds rely on it): it was `VK_FORMAT_R32G32B32A32_SFLOAT`, eight times the texel the framework
     uploads; it is `VK_FORMAT_R16_SFLOAT`.
+32. **Creating a texture does not wait** (`MGVK_Texture_Create`, `../issues/022-texture-create-no-wait.md`,
+    `upstream/22-texture-create-no-wait.md`): its first layout transition goes into the recording frame's command
+    buffer, or is submitted with a fence retired later, instead of waiting for the queue and the frames on it.
 
 The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
 full, and a warning when two resources of one shader share a binding.
