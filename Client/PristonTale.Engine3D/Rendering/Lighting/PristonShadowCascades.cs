@@ -118,10 +118,51 @@ internal sealed class PristonShadowCascades
 
     // The near cascades: redrawn every frame between refreshes, so the actors in them cast from their current pose.
     public const int NearMask = 0b0011;
+    // Above SecondCascadeHalfRateFps the second cascade redraws on every other frame instead, still at least 60 times a
+    // second, while the first keeps every frame; below LeaveHalfRateFps it is back to every frame (the gap keeps a frame
+    // rate near the threshold from switching back and forth). The frame rate is smoothed over about 20 frames.
+    public const float SecondCascadeHalfRateFps = 125f;
+    public const float LeaveHalfRateFps = 115f;
+    private const float FrameSmoothing = 0.05f;
+    private float _smoothedFrameSeconds;
+    private bool _secondHalfRate;
+    // Entering the half rate: the second cascade's last draw was culled to that frame's receivers, so the next frame
+    // redraws it whole before it is kept for a frame.
+    private bool _secondRedrawDue;
 
-    // The cascades this refresh updates: the first two every time, the third every second (even) and the fourth every
-    // fourth refresh, on an odd one, so no refresh draws more than three tiles. A full refresh (teleports, a new light
-    // direction) updates all.
+    // Takes a frame's duration (seconds) into the smoothed frame rate that decides the second cascade's rate.
+    public void ObserveFrame(float seconds)
+    {
+        if (!(seconds > 0f) || !float.IsFinite(seconds))
+        {
+            return;
+        }
+
+        _smoothedFrameSeconds = _smoothedFrameSeconds > 0f ? MathHelper.Lerp(_smoothedFrameSeconds, seconds, FrameSmoothing) : seconds;
+        var fps = 1f / _smoothedFrameSeconds;
+        var halfRate = _secondHalfRate ? fps >= LeaveHalfRateFps : fps > SecondCascadeHalfRateFps;
+        _secondRedrawDue |= halfRate && !_secondHalfRate;
+        _secondHalfRate = halfRate;
+    }
+
+    // The cascades redrawn on every frame (only these may be culled to one frame's receivers), and those a frame redraws
+    // between refreshes: the second cascade on every other frame while the frame rate is high.
+    public int EveryFrameMask => _secondHalfRate ? 0b0001 : NearMask;
+
+    public int NearMaskFor(uint frame)
+    {
+        if (_secondRedrawDue)
+        {
+            _secondRedrawDue = false;
+            return NearMask;
+        }
+
+        return _secondHalfRate && frame % 2 == 0 ? 0b0001 : NearMask;
+    }
+
+    // The cascades this refresh updates: the first every time, the second every time or, at a high frame rate, on odd
+    // refreshes (NearMaskFor), the third every second (even) and the fourth every fourth refresh, on an odd one, so no
+    // refresh draws more than three tiles. A full refresh (teleports, a new light direction) updates all.
     public int UpdateMask(bool full)
     {
         var refresh = _refreshCount++;
@@ -130,7 +171,7 @@ internal sealed class PristonShadowCascades
             return (1 << Count) - 1;
         }
 
-        var mask = NearMask;
+        var mask = NearMaskFor(refresh);
         if (refresh % 2 == 0)
         {
             mask |= 0b0100;

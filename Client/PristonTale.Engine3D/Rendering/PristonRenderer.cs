@@ -403,6 +403,7 @@ public sealed partial class PristonRenderer : IDisposable
     {
         var dt = MathF.Max(0f, (float)gameTime.ElapsedGameTime.TotalSeconds);
         _lastDeltaSeconds = dt;
+        _cascades.ObserveFrame(dt);
         _dayNight.Update(dt);
         TransientLights.Update(MathF.Max(0, dt));
         var profile = SkyProfileNow;
@@ -571,7 +572,7 @@ public sealed partial class PristonRenderer : IDisposable
             // Between refreshes the near cascades, which hold the characters around the camera, still redraw on their
             // current fit: a caster left a refresh behind would shadow the character that has moved or turned away from it
             // (dark facets on a running character with the light at its back).
-            _cascadeMask = PristonShadowCascades.NearMask & ((1 << _cascades.Count) - 1);
+            _cascadeMask = _cascades.NearMaskFor(_motionFrame) & ((1 << _cascades.Count) - 1);
             sunShadowRedraw = true;
         }
 

@@ -41,6 +41,40 @@ internal static class PhotorealTests
         }
 
         Assert.True(second == 8 && fourth == 4, $"cascade 2 refreshed {second} and cascade 3 {fourth} times in 16");
+
+        // At a high frame rate the second cascade takes every other refresh, never with the third, and comes back to every
+        // refresh only below the lower threshold.
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 144f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == 0b0001, "the second cascade kept every frame at 144 FPS");
+        Assert.True(cascades.NearMaskFor(0) == PristonShadowCascades.NearMask,
+            "entering the half rate kept the second cascade culled to the previous frame's receivers");
+        int halfRate = 0;
+        for (var refresh = 1; refresh <= 16; refresh++)
+        {
+            var mask = cascades.UpdateMask(full: false);
+            Assert.True((mask & 1) == 1 && (mask & 0b0110) != 0b0110 && (mask & 0b1100) != 0b1100,
+                $"refresh {refresh} skipped the first cascade or drew the second with the third ({mask:b4})");
+            halfRate += (mask >> 1) & 1;
+        }
+
+        Assert.True(halfRate == 8, $"the second cascade refreshed {halfRate} times in 16 at 144 FPS");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 120f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == 0b0001, "a frame rate between the thresholds left the half rate");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 90f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == PristonShadowCascades.NearMask && cascades.NearMaskFor(0) == PristonShadowCascades.NearMask,
+            "the second cascade stayed at half rate at 90 FPS");
         return Task.CompletedTask;
     }
 

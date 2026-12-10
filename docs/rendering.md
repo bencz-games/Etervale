@@ -430,11 +430,14 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   follows its focus by whole texels (`FollowFocus`: the sub-texel part of the focus's travel across the light is kept as
   a residual), so a still receiver keeps its place in the texel grid while the camera moves, and a turning sun pivots
   the grid about the focus, so still shadow edges stay in place. Cascades 0-1 refresh every update, 2 every second, 3
-  every fourth on a refresh 2 skips, so no refresh draws more than three tiles; a new light direction or a focus jump
-  over 350 units refreshes all. Refresh rate `shadowUpdateRate` (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades 0-1 still redraw every frame on their
-  current fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
-  character lit from behind). With `shadowUpdateRate` 0 every frame refits cascades 0-1, so their casters are also
-  culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
+  every fourth on a refresh 2 skips, so no refresh draws more than three tiles; while the frame rate, smoothed over about
+  20 frames, is above 125 FPS (until it falls below 115) cascade 1 takes every other refresh instead (those 2 skips), so
+  its shadows still update at least 60 times a second; a new light direction or a focus jump over 350 units refreshes
+  all. Refresh rate `shadowUpdateRate` (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades
+  0-1 (cascade 0 and every other frame cascade 1 at a high frame rate, `NearMaskFor`) still redraw on their current
+  fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
+  character lit from behind). With `shadowUpdateRate` 0 every frame refits the cascades it redraws every frame
+  (`EveryFrameMask`), so their casters are also culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
   band, widened by 24 texels of filter reach, and the farthest receiver from the light); a map kept for later frames
   keeps its whole light box, which covers a camera that has turned since. Characters and monsters receive the sun's shadow 40 units further along the light
   (`ActorShadowBias`), so their own thin low-polygon bodies do not shade themselves in flickering triangles while
