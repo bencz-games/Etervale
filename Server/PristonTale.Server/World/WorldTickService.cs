@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using PristonTale.Application.Chat;
 using PristonTale.Application.World;
 
@@ -35,17 +37,18 @@ public sealed class WorldTickService : BackgroundService
         uint tick = 0;
         var schedule = new TickSchedule(Stopwatch.Frequency / TickHz, MaxCatchUpTicks, Stopwatch.GetTimestamp());
         var report = new TickReport(_world, _logger, _reportInterval);
+        using var waiter = new TickWaiter(stoppingToken.WaitHandle);
         while (!stoppingToken.IsCancellationRequested)
         {
             var wait = schedule.WaitTicks(Stopwatch.GetTimestamp());
             if (wait > 0)
             {
-                // WaitOne counts whole milliseconds: rounding up keeps a sub-millisecond wait from spinning.
-                stoppingToken.WaitHandle.WaitOne((int)Math.Ceiling(wait * 1000.0 / Stopwatch.Frequency));
+                waiter.Wait(wait);
                 continue;
             }
 
             var started = Stopwatch.GetTimestamp();
+            var lateMs = -schedule.WaitTicks(started) * 1000.0 / Stopwatch.Frequency;
             schedule.Advance(started);
             try
             {
@@ -57,7 +60,7 @@ public sealed class WorldTickService : BackgroundService
                 _logger.LogError(ex, "World tick {Tick} failed", tick);
             }
 
-            report.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds, schedule);
+            report.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds, lateMs, schedule);
         }
     }
 
@@ -68,6 +71,7 @@ public sealed class WorldTickService : BackgroundService
         private readonly ILogger _logger;
         private readonly TimeSpan _interval;
         private readonly List<double> _durations;
+        private readonly List<double> _starts;
         private readonly List<double> _commands;
         private readonly List<double> _fields;
         private readonly Process _process = Process.GetCurrentProcess();
@@ -86,14 +90,17 @@ public sealed class WorldTickService : BackgroundService
             _interval = interval;
             var ticks = TickHz * (int)interval.TotalSeconds;
             _durations = new List<double>(ticks);
+            _starts = new List<double>(ticks);
             _commands = new List<double>(ticks);
             _fields = new List<double>(ticks);
             _lastCpu = _process.TotalProcessorTime;
         }
 
-        public void Add(double milliseconds, TickSchedule schedule)
+        // lateMs: how long after it was due the tick started.
+        public void Add(double milliseconds, double lateMs, TickSchedule schedule)
         {
             _durations.Add(milliseconds);
+            _starts.Add(lateMs);
             var phases = _world.LastPhases;
             _commands.Add(phases.CommandsMs);
             _fields.Add(phases.FieldsMs);
@@ -105,6 +112,7 @@ public sealed class WorldTickService : BackgroundService
             }
 
             _durations.Sort();
+            _starts.Sort();
             _commands.Sort();
             _fields.Sort();
             _process.Refresh();
@@ -113,16 +121,17 @@ public sealed class WorldTickService : BackgroundService
             var collections = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
             _logger.LogInformation(
                 "World tick: {Players} players, p50 {P50:F2} ms, p99 {P99:F2} ms, max {Max:F2} ms over {Count} ticks (budget {Budget:F0} ms), " +
-                "{Late} caught up late, {Skipped} skipped; commands p50 {CommandsP50:F2} ms, p99 {CommandsP99:F2} ms, at most {MostCommands} a tick; " +
+                "{Late} caught up late, {Skipped} skipped, started p50 {StartP50:F2} ms, p99 {StartP99:F2} ms after due; commands p50 {CommandsP50:F2} ms, p99 {CommandsP99:F2} ms, at most {MostCommands} a tick; " +
                 "fields p50 {FieldsP50:F2} ms, p99 {FieldsP99:F2} ms; " +
                 "process {Cores:F2} cores, {Allocated:F1} MiB/s allocated, GC {Gen0}/{Gen1}/{Gen2}, heap {Heap:F0} MiB, working set {WorkingSet:F0} MiB",
                 _world.PlayerCount, Percentile(_durations, 0.5), Percentile(_durations, 0.99), _durations[^1], _durations.Count, 1000.0 / TickHz,
-                schedule.Late - _lastLate, schedule.Skipped - _lastSkipped, Percentile(_commands, 0.5), Percentile(_commands, 0.99), _mostCommands,
+                schedule.Late - _lastLate, schedule.Skipped - _lastSkipped, Percentile(_starts, 0.5), Percentile(_starts, 0.99), Percentile(_commands, 0.5), Percentile(_commands, 0.99), _mostCommands,
                 Percentile(_fields, 0.5), Percentile(_fields, 0.99),
                 (cpu - _lastCpu).TotalSeconds / elapsed.TotalSeconds, (allocated - _lastAllocated) / 1048576.0 / elapsed.TotalSeconds,
                 collections.Item1 - _lastCollections.Item1, collections.Item2 - _lastCollections.Item2, collections.Item3 - _lastCollections.Item3,
                 GC.GetTotalMemory(false) / 1048576.0, _process.WorkingSet64 / 1048576.0);
             _durations.Clear();
+            _starts.Clear();
             _commands.Clear();
             _fields.Clear();
             _mostCommands = 0;
@@ -136,6 +145,63 @@ public sealed class WorldTickService : BackgroundService
 
         private static double Percentile(List<double> sorted, double share) => sorted[(int)(sorted.Count * share)];
     }
+}
+
+// Waits until a tick is due or the stop handle is set. On Windows a high-resolution waitable timer
+// (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, Windows 10 1803 on) wakes within about a millisecond, where WaitOne wakes on the
+// system timer's 15.6 ms period. Elsewhere, or where the timer cannot be created, WaitOne with the wait rounded up to a
+// millisecond, so a sub-millisecond wait does not spin.
+internal sealed class TickWaiter : IDisposable
+{
+    private const uint HighResolution = 0x2;
+    private const uint TimerAllAccess = 0x1F0003;
+    private readonly WaitHandle _stop;
+    private readonly TimerHandle? _timer;
+    private readonly WaitHandle[] _handles;
+
+    public TickWaiter(WaitHandle stop)
+    {
+        _stop = stop;
+        if (OperatingSystem.IsWindows())
+        {
+            var handle = CreateWaitableTimerExW(IntPtr.Zero, null, HighResolution, TimerAllAccess);
+            _timer = handle != IntPtr.Zero ? new TimerHandle(handle) : null;
+        }
+
+        _handles = _timer is null ? [stop] : [_timer, stop];
+    }
+
+    // stopwatchTicks: Stopwatch units until the tick is due.
+    public void Wait(long stopwatchTicks)
+    {
+        if (_timer is not null)
+        {
+            // A relative due time, in 100 ns units, is negative.
+            var due = -Math.Max(1L, stopwatchTicks * 10_000_000L / Stopwatch.Frequency);
+            if (SetWaitableTimerEx(_timer.SafeWaitHandle, in due, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0))
+            {
+                WaitHandle.WaitAny(_handles);
+                return;
+            }
+        }
+
+        _stop.WaitOne((int)Math.Ceiling(stopwatchTicks * 1000.0 / Stopwatch.Frequency));
+    }
+
+    public void Dispose() => _timer?.Dispose();
+
+    private sealed class TimerHandle : WaitHandle
+    {
+        public TimerHandle(IntPtr handle) => SafeWaitHandle = new SafeWaitHandle(handle, ownsHandle: true);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, string? name, uint flags, uint access);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWaitableTimerEx(SafeWaitHandle timer, in long dueTime, int period, IntPtr completion, IntPtr argument,
+        IntPtr wakeContext, uint tolerableDelay);
 }
 
 // Tick n is due at start + n periods. A tick that starts a period or more after it was due is late, and the ticks owed

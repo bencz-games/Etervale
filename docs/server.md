@@ -25,7 +25,7 @@ layouts live in [protocol.md](protocol.md).
 | `Hosting/ReportInterval.cs` | The period of the report lines (`Server:ReportSeconds`), read once by the world tick, the TCP server and the character saves. |
 | `Hosting/WorldDataLoadService.cs` | Hosted service: builds the English authoritative catalog into `WorldDataHolder` and, for every other supported language that has stored text (`HasCatalogTextsAsync`), a catalog in that language into `WorldDataLanguagesHolder`; a session in a language without text reads the English catalog. A session reading another catalog than the English one encodes its own entity descriptions instead of the frame's shared ones (`PresenceEncoder.SharesDescriptions`). Logs catalog counts. |
 | `Hosting/FieldTerrainLoadService.cs` | Hosted service: reads every field's stage `.smd` collision in parallel into `FieldTerrainCatalog`. |
-| `World/WorldTickService.cs` | `BackgroundService` calling `WorldServer.Tick(1/20 s, tick)` on its own thread, on the absolute timeline of `TickSchedule` (owed ticks run back to back, a stall past 5 ticks is skipped); logs tick percentiles, ticks caught up and skipped, the command and field phases, process CPU, allocation rate, collections, heap and working set. |
+| `World/WorldTickService.cs` | `BackgroundService` calling `WorldServer.Tick(1/20 s, tick)` on its own thread, on the absolute timeline of `TickSchedule` (owed ticks run back to back, a stall past 5 ticks is skipped), waiting on a high-resolution waitable timer on Windows (`TickWaiter`; WaitOne elsewhere); logs tick percentiles, ticks caught up and skipped, how late the ticks started, the command and field phases, process CPU, allocation rate, collections, heap and working set. |
 | `World/StarterGiftService.cs`, `World/SessionWork.cs` | `BackgroundService` reading `WorldServer.StarterGiftRequests` and running `StarterGiftAppService.GiveAsync`; `SessionWork` is the loop it shares with `QuestUpkeepService` (a few sessions at a time, a failure logged). |
 | `World/BellatraService.cs` | `BackgroundService` reading `WorldServer.BellatraPrizes` and paying each with `BellatraAppService.PayAsync`, one after another, and beside it storing each paid prize's points and income (`BellatraClanAppService.Records`, a refused storage logged) ([application.md](application.md#bellatra)). |
 | `World/QuestUpkeepService.cs` | `BackgroundService` reading `WorldServer.QuestUpkeepRequests` and running `QuestAppService.RunUpkeepAsync`, at most 8 players at a time ([quests.md](quests.md)). |
@@ -372,7 +372,7 @@ logged in on this connection, 4 busy (throttled, full or storage failure), 5 out
 
 | Line | Period |
 | --- | --- |
-| `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
+| `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped, started p50, p99 after due; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
 | `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s` | `Server:ReportSeconds` (checked every 5 s) |
 | `Refused connection from ...` | at most one per 5 s, with the count of suppressed lines |
 | `Closed ...: reason` | at most one per 1 s; normal reasons are never logged |
