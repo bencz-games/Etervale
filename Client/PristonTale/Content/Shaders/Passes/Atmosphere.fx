@@ -479,8 +479,23 @@ float CloudPhase(float cosine)
     return lerp(HenyeyGreenstein(cosine, 0.8), HenyeyGreenstein(cosine, -0.3), 0.3);
 }
 
+// The clouds as the sky shows them: four bilinear reads half a texel around uv on each axis, averaged. The marches update
+// one texel of each 2x2 block in turn while the history between them softens a little at every move with the wind, so
+// the texel marched last stands out from the others in a pattern two texels wide; this average cancels that pattern at
+// every sub-texel position (each axis's pair of reads sums a two-texel period to zero), where the spline below would
+// sharpen it into a grain that grows as the clouds drift.
+float4 ShownClouds(float2 uv)
+{
+    float2 offset = 0.5 / CloudMapSize.xy;
+    float4 result = CloudMap.SampleLevel(CloudMapSampler, uv + float2(-offset.x, -offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(offset.x, -offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(-offset.x, offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(offset.x, offset.y), 0);
+    return result * 0.25;
+}
+
 // The clouds' hemisphere read through a Catmull-Rom spline (nine bilinear fetches): it passes through every texel, so
-// the clouds keep their edges, and bends smoothly between them, so the magnified texels show no grid.
+// the history moved with the wind keeps the clouds' edges.
 float4 SmoothClouds(float2 uv)
 {
     float2 size = CloudMapSize.xy;
@@ -845,7 +860,7 @@ float3 SkyShown(FullscreenOut i)
     float4 clouds = float4(0.0, 0.0, 0.0, 1.0);
     if (CloudShadowArea.w > 0.5 && direction.y > 0.0)
     {
-        clouds = SmoothClouds(CloudUv(direction));
+        clouds = ShownClouds(CloudUv(direction));
     }
 
     float4 cirrus = Cirrus(direction, sky);

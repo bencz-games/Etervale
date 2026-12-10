@@ -365,7 +365,10 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   wind's and the camera's motion (`CloudMotion`; a jump past 2 km, a warp, starts the clouds over), so a drifting cloud
   leaves no second, wavering edge. The light march's samples are jittered each march too, so the clouds' shading shows
   no drifting contour bands. The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the
-  light. The sky reads the hemisphere through a Catmull-Rom spline, which keeps the clouds' edges and shows no grid. The
+  light. The history is moved through a Catmull-Rom spline, which keeps the clouds' edges. The sky reads the hemisphere
+  as the average of four bilinear reads half a texel around the direction on each axis (`ShownClouds`): the texel marched
+  last stands out from the rest of its 2x2 block, a pattern two texels wide that this average cancels at every sub-texel
+  position, where a spline would sharpen it into a grain that grows as the clouds drift. The
   eroding detail (a 1.4 km tile) fades out between 12 and 30 km, where its cells would shimmer, and far clouds fade into
   the haze over 35 km. The sun lights the clouds by day and the moon by night, and at night they keep a glow of their
   own (the night sky's, the moon's and the town's), so a stormy night shows its deck; under a closing sky the far haze
