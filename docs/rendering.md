@@ -478,7 +478,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   hemispherical sky/ground ambient.
 - **SSR** (`Post/PristonScreenReflections.cs`): rays up to 3000 units, after the opaque queues; a miss keeps the IBL.
 - **Volumetric light** (`Lighting/PristonVolumetricLight.cs`): extinction 4e-5 per unit with a 600-unit scale height
-  around 50 units below the focus, anisotropy 0.6, march to the fog start (at most 6000), history weight 0.125. The sky
+  around 50 units below the focus, anisotropy 0.6, march to the fog start (at most 6000), history weight 0.125. The
+  accumulation is upsampled by a 2x2 joint bilateral filter (bilinear in distance, steep in depth). The sky
   holds the air's own haze, so in front of it (and of what writes no depth, such as water) that share only darkens
   where shadowed; a thicker medium (the morning mist's) veils and dims it by the share the sky lacks (`SkyHaze`), so a
   misty sky and the water take the haze the surfaces do.

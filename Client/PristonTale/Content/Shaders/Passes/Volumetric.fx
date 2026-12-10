@@ -7,9 +7,10 @@
 //  - Accumulate (quarter resolution): the march blended into its reprojected history (HistoryWeight per frame), the
 //    history clamped to the march's 3x3 neighbourhood and dropped where its depth disagrees (disocclusion), so the
 //    jitter of successive frames integrates to a smooth estimate with or without the temporal anti-aliasing;
-//  - Composite: the accumulated in-scatter upsampled by a joint bilateral filter (4x4 texels, Gaussian in distance,
-//    steep in depth: at an edge the texels of the pixel's own surface win) and the fog's transmittance in front of the
-//    pixel; the blend multiplies the scene by the transmittance and adds the in-scatter. The sky dome already holds the
+//  - Composite: the accumulated in-scatter upsampled by a joint bilateral filter (the 2x2 texels around the pixel,
+//    bilinear in distance, steep in depth: at an edge the texels of the pixel's own surface win) and the fog's
+//    transmittance in front of the pixel. A wider spatial filter would only smooth the in-scatter's curvature near the
+//    horizon (the accumulation already leaves no grain); the blend multiplies the scene by the transmittance and adds the in-scatter. The sky dome already holds the
 //    air's own haze (SkyHaze.x of the medium): in front of it that share only darkens it where shadowed (the shafts),
 //    and a mist the air lacks (the rest of the medium) veils and dims it like any surface, so a misty sky and what has
 //    no depth before it (water) take the haze the surfaces do.
@@ -196,36 +197,32 @@ float4 PS_Accumulate(FullscreenOut i) : SV_Target0
     return float4(lerp(clamp(history.rgb, lo, hi), current.rgb, HistoryWeight), current.w);
 }
 
+// Weight of a texel at relativeDepth (its view depth's difference from the reference over the reference): steep enough
+// that across a silhouette the texels of the reference's own surface win.
+float DepthWeight(float relativeDepth)
+{
+    return 1.0 / (1.0e-4 + relativeDepth * relativeDepth);
+}
+
 float4 PS_Composite(FullscreenOut i) : SV_Target0
 {
     float depth = DepthMap.SampleLevel(DepthSampler, i.Uv, 0).r;
     float2 lowPixel = i.Uv * VolumeSize.xy - 0.5;
-    float2 base = floor(lowPixel) - 1.0;
-    float3 sum = 0.0;
-    float weights = 0.0;
-    // The Gaussian in distance is separable: four weights along each axis instead of one exponential per texel.
-    float2 along[4];
-    [unroll]
-    for (int a = 0; a < 4; a++)
-    {
-        float2 offset = base + a - lowPixel;
-        along[a] = exp(-0.5 * offset * offset);
-    }
-
+    float2 base = floor(lowPixel);
+    float2 f = lowPixel - base;
     float pixelDepth = min(depth, SkyDepthThreshold);
     float inverseDepth = 1.0 / max(pixelDepth, 1.0);
+    float3 sum = 0.0;
+    float weights = 0.0;
     [unroll]
-    for (int y = 0; y < 4; y++)
+    for (int y = 0; y < 2; y++)
     {
         [unroll]
-        for (int x = 0; x < 4; x++)
+        for (int x = 0; x < 2; x++)
         {
-            float2 p = base + float2(x, y);
-            float4 s = Inscatter.SampleLevel(InscatterSampler, (p + 0.5) / VolumeSize.xy, 0);
-            float spatial = along[x].x * along[y].y + 1.0e-3;
-            // Depth weight steep enough to pick the nearest-depth texels at an edge (no fog bled onto a silhouette).
-            float relative = abs(min(s.w, SkyDepthThreshold) - pixelDepth) * inverseDepth;
-            float w = spatial / (1.0e-4 + relative * relative);
+            float4 s = Inscatter.SampleLevel(InscatterSampler, (base + float2(x, y) + 0.5) / VolumeSize.xy, 0);
+            float bilinear = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y) + 1.0e-3;
+            float w = bilinear * DepthWeight(abs(min(s.w, SkyDepthThreshold) - pixelDepth) * inverseDepth);
             sum += s.rgb * w;
             weights += w;
         }
