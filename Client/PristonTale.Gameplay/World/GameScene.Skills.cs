@@ -416,7 +416,18 @@ public sealed partial class GameScene : ISkillSceneHost
         return found;
     }
 
-    bool PristonTale.Effects.Vfx.IVfxAnchors.TryGetBoneWorld(ulong entityId, string bone, out Matrix world)
+    bool PristonTale.Effects.Vfx.IVfxAnchors.TryGetBoneWorld(ulong entityId, string bone, out Matrix world) =>
+        TryGetBoneWorld(entityId, bone, false, out world);
+
+    // The head of an entity as drawn (the pose its palette shows), for the marks over it.
+    private bool TryGetShownHead(ulong entityId, out Vector3 head)
+    {
+        var found = TryGetBoneWorld(entityId, UI.Widgets.HudTargetPortrait.HeadBone, true, out var world);
+        head = world.Translation;
+        return found;
+    }
+
+    private bool TryGetBoneWorld(ulong entityId, string bone, bool shown, out Matrix world)
     {
         world = Matrix.Identity;
         if (_renderer is null || _remote is null)
@@ -434,7 +445,7 @@ public sealed partial class GameScene : ISkillSceneHost
             return false;
         }
 
-        return _renderer.TryGetActorBoneWorld(actor, bone, out world);
+        return _renderer.TryGetActorBoneWorld(actor, bone, out world, shown);
     }
 
     void ISkillSceneHost.SeekSkillMotion(ulong entityId, int framesFromStart, float rate)

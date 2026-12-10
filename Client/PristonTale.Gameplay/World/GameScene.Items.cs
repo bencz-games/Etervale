@@ -166,7 +166,7 @@ public sealed partial class GameScene
     }
 
     private Vector3 CrownHead(ulong entityId, Vector3 feet) =>
-        ((PristonTale.Effects.Vfx.IVfxAnchors)this).TryGetBone(entityId, UI.Widgets.HudTargetPortrait.HeadBone, out var head)
+        TryGetShownHead(entityId, out var head)
             ? head
             : feet + Vector3.Up * CrownPresentation.HeadHeight;
 

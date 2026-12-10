@@ -48,7 +48,7 @@ public sealed partial class GameScene
         }
 
         Vector3 anchor;
-        if (((PristonTale.Effects.Vfx.IVfxAnchors)this).TryGetBone(entityId, UI.Widgets.HudTargetPortrait.HeadBone, out var head))
+        if (TryGetShownHead(entityId, out var head))
         {
             anchor = head + Vector3.Up * BubbleAboveHead;
         }

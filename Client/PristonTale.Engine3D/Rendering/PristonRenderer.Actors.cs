@@ -200,8 +200,10 @@ public sealed partial class PristonRenderer
         return true;
     }
 
-    // World transform of a named bone of a live actor at its current frame, for effects attached to hands and weapons.
-    public bool TryGetActorBoneWorld(ActorHandle handle, string boneName, out Matrix world)
+    // World transform of a named bone of a live actor at its current frame, for effects attached to hands and weapons; with
+    // shown, in the pose its palette shows (the crowd's level of detail keeps a far actor's pose for a few frames), for
+    // marks over what is drawn, which then evaluate no skeleton of their own.
+    public bool TryGetActorBoneWorld(ActorHandle handle, string boneName, out Matrix world, bool shown = false)
     {
         world = Matrix.Identity;
         if (string.IsNullOrEmpty(boneName) || !TryResolveActor(handle, out var actor))
@@ -215,7 +217,7 @@ public sealed partial class PristonRenderer
             return false;
         }
 
-        var bones = actor.SampleSkeleton();
+        var bones = shown ? actor.ShownPose() : actor.SampleSkeleton();
         if (index >= bones.Length)
         {
             return false;
