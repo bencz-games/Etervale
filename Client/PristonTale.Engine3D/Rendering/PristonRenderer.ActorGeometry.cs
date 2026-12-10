@@ -67,9 +67,8 @@ public sealed partial class PristonRenderer
                 runtime.AddBatch(batch);
             }
 
-            if (resource.ShadowAggregate is not null)
+            foreach (var item in resource.ShadowAggregates)
             {
-                var item = resource.ShadowAggregate;
                 var shadowBatch = new RenderBatch(
                     [],
                     [],
@@ -106,9 +105,11 @@ public sealed partial class PristonRenderer
     {
         if (!_actorGpuResources.TryGetValue(actor, out var resource))
         {
+            // The shadow aggregates: the single-sided materials' meshes in one (the sun's cascades cull their back faces) and
+            // the two-sided ones' in the other, so each draws with its own materials' sidedness.
             var materials = new PristonMaterialRuntime[prepared.Batches.Length];
-            var aggregateCandidates = new List<PreparedSkinnedMesh>(prepared.Batches.Length);
-            PristonMaterialRuntime shadowMaterial = null;
+            var aggregateCandidates = new[] { new List<PreparedSkinnedMesh>(), new List<PreparedSkinnedMesh>() };
+            var shadowMaterials = new PristonMaterialRuntime[2];
             for (var index = 0; index < prepared.Batches.Length; index++)
             {
                 var item = prepared.Batches[index];
@@ -116,14 +117,14 @@ public sealed partial class PristonRenderer
                 materials[index] = material;
                 if (CanAggregateShadow(material))
                 {
-                    shadowMaterial ??= material;
-                    aggregateCandidates.Add(item.Mesh);
+                    var group = material.TwoSided ? 1 : 0;
+                    shadowMaterials[group] ??= material;
+                    aggregateCandidates[group].Add(item.Mesh);
                 }
             }
 
-            var hasShadowAggregate = aggregateCandidates.Count > 1;
             var batches = new List<ActorGpuBatch>(prepared.Batches.Length);
-            ActorGpuBatch shadowAggregate = null;
+            var shadowAggregates = new List<ActorGpuBatch>(2);
             try
             {
                 for (var index = 0; index < prepared.Batches.Length; index++)
@@ -139,30 +140,35 @@ public sealed partial class PristonRenderer
                         vertexCount,
                         indexCount,
                         bounds,
-                        ShadowCoveredByAggregate: hasShadowAggregate && CanAggregateShadow(material)));
+                        ShadowCoveredByAggregate: CanAggregateShadow(material) && aggregateCandidates[material.TwoSided ? 1 : 0].Count > 1));
                 }
 
-                if (hasShadowAggregate)
+                for (var group = 0; group < aggregateCandidates.Length; group++)
                 {
-                    var merged = MergeSkinnedMeshes(aggregateCandidates);
+                    if (aggregateCandidates[group].Count < 2)
+                    {
+                        continue;
+                    }
+
+                    var merged = MergeSkinnedMeshes(aggregateCandidates[group]);
                     var (vertexBuffer, indexBuffer, primitiveCount, vertexCount, indexCount, bounds) = UploadSkinnedMesh(merged);
-                    shadowAggregate = new ActorGpuBatch(
-                        shadowMaterial,
+                    shadowAggregates.Add(new ActorGpuBatch(
+                        shadowMaterials[group],
                         vertexBuffer,
                         indexBuffer,
                         primitiveCount,
                         vertexCount,
                         indexCount,
-                        bounds);
+                        bounds));
                 }
 
-                resource = new ActorGpuResource(actor, batches.ToArray(), shadowAggregate);
+                resource = new ActorGpuResource(actor, batches.ToArray(), shadowAggregates.ToArray());
                 _actorGpuResources.Add(actor, resource);
             }
             catch
             {
                 DisposeActorGpuBatches(batches);
-                DisposeActorGpuBatch(shadowAggregate);
+                DisposeActorGpuBatches(shadowAggregates);
                 throw;
             }
         }
@@ -189,7 +195,7 @@ public sealed partial class PristonRenderer
 
         _actorGpuResources.Remove(resource.Actor);
         DisposeActorGpuBatches(resource.Batches);
-        DisposeActorGpuBatch(resource.ShadowAggregate);
+        DisposeActorGpuBatches(resource.ShadowAggregates);
     }
 
     private static void DisposeActorGpuBatches(IEnumerable<ActorGpuBatch> batches)
@@ -199,12 +205,6 @@ public sealed partial class PristonRenderer
             batch.VertexBuffer.Dispose();
             batch.IndexBuffer.Dispose();
         }
-    }
-
-    private static void DisposeActorGpuBatch(ActorGpuBatch batch)
-    {
-        batch?.VertexBuffer.Dispose();
-        batch?.IndexBuffer.Dispose();
     }
 
     private PreparedActorGeometry PrepareActorGeometry(PristonActor actor)

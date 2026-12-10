@@ -92,7 +92,7 @@ public sealed partial class PristonRenderer
                 ? _cascades.Footprints[cascade]
                 : (PristonShadowCascades.ReceiverFootprint?)null;
             DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection, footprint: footprint,
-                cascade: float.IsNaN(lowestReceiver) ? -1 : cascade, lowestReceiver: lowestReceiver);
+                cascade: float.IsNaN(lowestReceiver) ? -1 : cascade, lowestReceiver: lowestReceiver, cullActorBackFaces: true);
         }
 
         _graphicsDevice.SetRenderTarget(null);
@@ -181,12 +181,15 @@ public sealed partial class PristonRenderer
         bool skinnedOnly = false,
         PristonShadowCascades.ReceiverFootprint? footprint = null,
         int cascade = -1,
-        float lowestReceiver = 0f)
+        float lowestReceiver = 0f,
+        bool cullActorBackFaces = false)
     {
         _shadowCasterFrustum.Matrix = lightViewProjection;
-        // Thin/single-sided casters need both faces in every shadow draw. This state is invariant for
-        // the whole queue and the colour pass invalidates its cache immediately after shadow rendering.
+        // Casters draw both faces, but for the sun's cascades a character's single-sided materials (cullActorBackFaces): a
+        // closed mesh's faces toward the light hold the depth nearest the light either way, and the faces away from it are
+        // only rasterized to lose the depth test. Two-sided materials (capes, cards) keep both faces.
         _graphicsDevice.RasterizerState = PristonRasterizerStates.TwoSided;
+        var rasterizer = PristonRasterizerStates.TwoSided;
         for (var i = 0; i < items.Count; i++)
         {
             var batch = items[i].Batch;
@@ -201,6 +204,15 @@ public sealed partial class PristonRenderer
 
             var casterTexture = batch.Material.AlphaTest ? batch.Material.SelectTexture(_renderTime) : null;
             var casterUvOffset = batch.Material.AlphaTest ? ComputeUvScrollOffset(batch.Material) : Vector2.Zero;
+            var wanted = cullActorBackFaces && batch.IsActor && batch.Gltf is null && !batch.Material.TwoSided
+                ? PristonRasterizerStates.SingleSided
+                : PristonRasterizerStates.TwoSided;
+            if (!ReferenceEquals(wanted, rasterizer))
+            {
+                rasterizer = wanted;
+                _graphicsDevice.RasterizerState = rasterizer;
+            }
+
             if (batch.IsSkinned)
             {
                 var effect = batch.Gltf is { } gltf

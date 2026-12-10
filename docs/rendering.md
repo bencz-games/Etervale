@@ -456,7 +456,9 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   5x5 tent, nine gathers. PCSS by day (light radius tangent 0.01): the 3x3 tent (four gathers), whose blocker count two
   rings of corners three and five texels out extend; a penumbra wider than 1.5 texels (tall casters far above the
   receiver) blends by 3 texels into a 16-tap disk of its radius, turned per pixel but not per frame, so the edges hold
-  still on animated characters and without the temporal anti-aliasing. Casters draw two-sided; the wind/water
+  still on animated characters and without the temporal anti-aliasing. Casters draw two-sided, but for the sun's
+  cascades a character's single-sided materials (not glTF) cull their back faces: a closed mesh's faces toward the light
+  hold the depth nearest it either way. A character's shadow aggregate is split by sidedness for this. The wind/water
   displacement matches the lit pass.
 - **Lamp shadows** (`Lighting/PristonLampShadows.cs`): the `lampShadowCount` lamps nearest the focus (after the
   transient lights) keep a row of six 90-degree cube faces storing distance / radius. A lamp keeps its row while it
@@ -569,7 +571,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 - MonoGame clears `DiscardContents` targets on bind; scene, shadow and LDR targets are `PreserveContents` on purpose.
 - Skinned meshes cull back faces like the stage (`PristonRasterizerStates.SingleSided`) unless the material is
   two-sided; drawn two-sided, the inner and back faces of clothes show through as dark triangles and fight the front
-  faces while the model moves. Shadow casters draw two-sided.
+  faces while the model moves. Shadow casters draw two-sided, except a character's single-sided materials in the
+  sun's cascades (see the sun shadow above).
 - Cut-outs must stay in the alpha-tested queue (pre-pass depth, motion, AO); moving foliage to the blended queue makes
   it take the depth, motion and fog of what is behind (ghosted canopies under TAA).
 - `_sunElevation` holds the sine of the elevation; thresholds such as `> -0.05` are in sine, not radians.

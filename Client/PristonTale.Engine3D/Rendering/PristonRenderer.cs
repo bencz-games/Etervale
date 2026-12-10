@@ -1295,11 +1295,11 @@ public sealed partial class PristonRenderer : IDisposable
         }
     }
 
-    private sealed class ActorGpuResource(PristonActor actor, ActorGpuBatch[] batches, ActorGpuBatch shadowAggregate)
+    private sealed class ActorGpuResource(PristonActor actor, ActorGpuBatch[] batches, ActorGpuBatch[] shadowAggregates)
     {
         public PristonActor Actor { get; } = actor;
         public ActorGpuBatch[] Batches { get; } = batches;
-        public ActorGpuBatch ShadowAggregate { get; } = shadowAggregate;
+        public ActorGpuBatch[] ShadowAggregates { get; } = shadowAggregates;
         public int ReferenceCount { get; set; }
     }
 }
