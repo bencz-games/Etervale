@@ -34,6 +34,7 @@ public sealed class GameTcpServer(
     Application.Bellatra.BellatraClanAppService bellatraClans,
     ChatAppService chat,
     GameServerControl control,
+    PasswordVerifier passwords,
     IConfiguration configuration,
     ILogger<GameTcpServer> logger) : BackgroundService
 {
@@ -275,8 +276,9 @@ public sealed class GameTcpServer(
                 if (elapsed >= _reportInterval)
                 {
                     var outRate = (sent - lastSent) / 1024.0 / elapsed.TotalSeconds;
-                    logger.LogInformation("TCP: {Connections} connections, {Players} in world, out {OutKiB:F1} KiB/s ({PerConnection:F2} KiB/s per connection), in {InKiB:F1} KiB/s",
-                        _clients.Count, world.PlayerCount, outRate, outRate / Math.Max(1, _clients.Count), (received - lastReceived) / 1024.0 / elapsed.TotalSeconds);
+                    logger.LogInformation("TCP: {Connections} connections, {Players} in world, out {OutKiB:F1} KiB/s ({PerConnection:F2} KiB/s per connection), in {InKiB:F1} KiB/s, {Logins} logins waiting for their password check",
+                        _clients.Count, world.PlayerCount, outRate, outRate / Math.Max(1, _clients.Count), (received - lastReceived) / 1024.0 / elapsed.TotalSeconds,
+                        passwords.Waiting);
                     lastReport = DateTime.UtcNow;
                     lastSent = sent;
                     lastReceived = received;

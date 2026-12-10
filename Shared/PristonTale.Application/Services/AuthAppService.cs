@@ -28,6 +28,12 @@ public sealed class AuthAppService
 
         if (record is null)
         {
+            if (_passwords.TryVerifyUnknown(password) is not { } unknown)
+            {
+                return LoginOutcome.Denied(LoginFailure.Busy);
+            }
+
+            await unknown.WaitAsync(ct);
             return LoginOutcome.Denied(LoginFailure.BadCredentials);
         }
 
@@ -36,13 +42,12 @@ public sealed class AuthAppService
             return LoginOutcome.Denied(LoginFailure.LoginDenied);
         }
 
-        // The password is checked off the thread pool (PasswordVerifier); a full queue answers Busy.
         if (_passwords.TryVerify(password, record.PasswordHash) is not { } verification)
         {
             return LoginOutcome.Denied(LoginFailure.Busy);
         }
 
-        if (!await verification)
+        if (!await verification.WaitAsync(ct))
         {
             return LoginOutcome.Denied(LoginFailure.BadCredentials);
         }

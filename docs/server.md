@@ -366,14 +366,15 @@ of the regression suite ([testing.md](testing.md#multiplayer-propagation)):
 | Send backlog | per connection | More than 576 KiB unsent closes the connection (`send backlog exceeded ...`). |
 
 `LoginResult` statuses: 1 bad credentials (unknown account, wrong or empty password), 2 account blocked, 3 already
-logged in on this connection, 4 busy (throttled, full or storage failure), 5 outdated client protocol.
+logged in on this connection, 4 busy (throttled, full, the password verification queue full or storage failure), 5
+outdated client protocol.
 
 ### Logging
 
 | Line | Period |
 | --- | --- |
 | `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped, started p50, p99 after due; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
-| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s` | `Server:ReportSeconds` (checked every 5 s) |
+| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s, N logins waiting for their password check` | `Server:ReportSeconds` (checked every 5 s) |
 | `Refused connection from ...` | at most one per 5 s, with the count of suppressed lines |
 | `Closed ...: reason` | at most one per 1 s; normal reasons are never logged |
 | `Rejected <code> from ...: reason` | at most one per 5 s across all connections |

@@ -45,26 +45,34 @@ internal static class AuthTests
                 "the verifier did not tell the right password from a wrong one");
         }
 
-        // One worker busy with a verification and one waiting: a third finds the queue full.
+        // A verification of millions of iterations holds the only worker for about a second, while one waits behind it: a
+        // third finds the queue full.
+        var parts = encoded.Split('$');
+        var slow = $"{parts[0]}$3000000${parts[2]}${parts[3]}";
         using var busy = new PasswordVerifier(1, capacity: 1);
-        var first = busy.TryVerify("correct", encoded);
+        var first = busy.TryVerify("correct", slow);
         SpinWait.SpinUntil(() => busy.Waiting == 0);
         var second = busy.TryVerify("correct", encoded);
         var third = busy.TryVerify("correct", encoded);
         Assert.True(first is not null && second is not null && third is null, "a full verification queue took another login");
-        Assert.True(await first! && await second!, "the queued verifications were lost");
+        Assert.True(!await first! && await second!, "the queued verifications were lost");
 
+        // Behind a full queue an existing and an unknown account are both answered busy, and neither touches the account.
         var accounts = new AccountRepository { Record = new AccountRecord(1, "player", encoded, false, false) };
         using var saturated = new PasswordVerifier(1, capacity: 1);
         var auth = new AuthAppService(new SessionRegistry(), accounts, saturated);
-        var pending = saturated.TryVerify("correct", encoded);
+        var pending = saturated.TryVerify("correct", slow);
         SpinWait.SpinUntil(() => saturated.Waiting == 0);
         var queued = saturated.TryVerify("correct", encoded);
         var refused = await auth.LoginAsync("player", "correct");
-        Assert.True(!refused.Ok && refused.Failure == PristonTale.Contracts.Sessions.LoginFailure.Busy && accounts.LoginUpdates == 0,
-            "a login behind a full verification queue was not answered busy");
+        var unknown = await auth.LoginAsync("missing", "correct");
+        Assert.True(!refused.Ok && refused.Failure == PristonTale.Contracts.Sessions.LoginFailure.Busy
+            && !unknown.Ok && unknown.Failure == PristonTale.Contracts.Sessions.LoginFailure.Busy && accounts.LoginUpdates == 0,
+            "a login behind a full verification queue was not answered busy, or an unknown account answered otherwise");
         await pending!;
         await queued!;
+        var unknownFree = await auth.LoginAsync("missing", "correct");
+        Assert.True(unknownFree.Failure == PristonTale.Contracts.Sessions.LoginFailure.BadCredentials, "an unknown account was not a bad password");
     }
 
     private sealed class AccountRepository : IAccountRepository
