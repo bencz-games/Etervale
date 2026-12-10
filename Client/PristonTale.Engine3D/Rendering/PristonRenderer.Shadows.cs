@@ -72,7 +72,13 @@ public sealed partial class PristonRenderer
             _graphicsDevice.DepthStencilState = DepthStencilState.Default;
             var viewProjection = _cascades.ViewProjections[cascade];
             _shaders.ApplyShadowFrame(viewProjection, _renderTime);
-            DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection);
+            // A near cascade fitted this frame and refitted every frame (shadow update rate 0) is read only from this
+            // camera, so its casters can be culled to the receivers' footprint; a map kept for later frames serves a
+            // camera that may have turned, which its whole light box covers.
+            var footprint = _sliceCulling && (PristonShadowCascades.NearMask & (1 << cascade)) != 0
+                ? _cascades.Footprints[cascade]
+                : (PristonShadowCascades.ReceiverFootprint?)null;
+            DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection, footprint: footprint);
         }
 
         _graphicsDevice.SetRenderTarget(null);
@@ -139,7 +145,11 @@ public sealed partial class PristonRenderer
     }
 
     // skinnedOnly: actors and animated props only (the lamps' cube faces).
-    private void DrawShadowQueueItems(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items, Matrix lightViewProjection, bool skinnedOnly = false)
+    private void DrawShadowQueueItems(
+        IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items,
+        Matrix lightViewProjection,
+        bool skinnedOnly = false,
+        PristonShadowCascades.ReceiverFootprint? footprint = null)
     {
         _shadowCasterFrustum.Matrix = lightViewProjection;
         // Thin/single-sided casters need both faces in every shadow draw. This state is invariant for
@@ -148,7 +158,8 @@ public sealed partial class PristonRenderer
         for (var i = 0; i < items.Count; i++)
         {
             var batch = items[i].Batch;
-            if ((skinnedOnly && !batch.IsSkinned) || !_shadowCasterFrustum.Intersects(batch.Bounds))
+            if ((skinnedOnly && !batch.IsSkinned) || !_shadowCasterFrustum.Intersects(batch.Bounds)
+                || (footprint is { } receivers && !receivers.Shadows(batch.Bounds)))
             {
                 continue;
             }

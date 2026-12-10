@@ -417,7 +417,10 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   every fourth; a new light direction or a focus jump over 350 units refreshes all. Refresh rate `shadowUpdateRate`
   (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades 0-1 still redraw every frame on their
   current fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
-  character lit from behind). Characters and monsters receive the sun's shadow 40 units further along the light
+  character lit from behind). With `shadowUpdateRate` 0 every frame refits cascades 0-1, so their casters are also
+  culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
+  band, widened by 24 texels of filter reach, and the farthest receiver from the light); a map kept for later frames
+  keeps its whole light box, which covers a camera that has turned since. Characters and monsters receive the sun's shadow 40 units further along the light
   (`ActorShadowBias`), so their own thin low-polygon bodies do not shade themselves in flickering triangles while
   buildings and trees still shade them. Over a cascade's blend band both cascades are sampled and blended, never one
   picked per pixel by noise. The filter is a continuous tent (`ShadowTent`): every texel it reaches is weighted by its

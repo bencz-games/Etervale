@@ -202,6 +202,14 @@ internal static class PhotorealTests
 
     private static Task CascadesAsync()
     {
+        // A caster shadows a cascade's receivers only inside their light-space rectangle and not wholly beyond the
+        // farthest of them from the light (the light view looks along -z).
+        var footprint = new PristonShadowCascades.ReceiverFootprint(Matrix.Identity, new Vector2(-10f), new Vector2(10f), 100f);
+        Assert.True(footprint.Shadows(new BoundingBox(new Vector3(-1f, -1f, -60f), new Vector3(1f, 1f, -50f))), "a caster over the receivers was culled");
+        Assert.True(footprint.Shadows(new BoundingBox(new Vector3(9f, -1f, -60f), new Vector3(30f, 1f, -50f))), "a caster reaching into the footprint was culled");
+        Assert.True(!footprint.Shadows(new BoundingBox(new Vector3(11f, -1f, -60f), new Vector3(30f, 1f, -50f))), "a caster beside the receivers was kept");
+        Assert.True(!footprint.Shadows(new BoundingBox(new Vector3(-1f, -1f, -300f), new Vector3(1f, 1f, -200f))), "a caster beyond every receiver was kept");
+
         var cascades = new PristonShadowCascades();
         cascades.Configure(4, 4096);
         Assert.True(cascades.TileSize == 2048 && cascades.Splits[3] == PristonShadowCascades.ShadowDistance, "cascade layout");

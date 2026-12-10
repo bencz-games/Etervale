@@ -135,6 +135,8 @@ public sealed partial class PristonRenderer : IDisposable
     private Vector3 _sunShadowFocus;
     private bool _sunShadowFocusValid;
     private int _shadowUpdateRate;
+    // This frame refitted every cascade it draws and refits them every frame (PristonRenderer.Shadows RenderShadowMap).
+    private bool _sliceCulling;
     private int _shadowDrawCalls;
     private int _lampShadowMapsUpdated;
 
@@ -561,6 +563,7 @@ public sealed partial class PristonRenderer : IDisposable
         var shadowRate = SunLights || _shadowUpdateRate == 0 ? _shadowUpdateRate : Math.Max(_shadowUpdateRate / 2, 30);
         var sunShadowUpdated = _sunShadowRefresh.ShouldRefresh(_renderTime, shadowRate, sunShadowsEnabled);
         var sunShadowRedraw = sunShadowUpdated;
+        _sliceCulling = sunShadowUpdated && shadowRate == 0;
         if (sunShadowUpdated)
         {
             FitCascades(camera, lighting.Sun.Direction);

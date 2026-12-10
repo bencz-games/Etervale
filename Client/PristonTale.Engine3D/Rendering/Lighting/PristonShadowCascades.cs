@@ -23,6 +23,37 @@ internal sealed class PristonShadowCascades
     private readonly float[] _depthRanges = new float[MaxCascades];
     private readonly float[] _splits = new float[MaxCascades];
     private readonly FocusSnap[] _snaps = new FocusSnap[MaxCascades];
+    private readonly ReceiverFootprint[] _footprints = new ReceiverFootprint[MaxCascades];
+    // The share of a slice, at its far end, that also reads the next cascade (Shading.hlsli CascadeBlendBand).
+    private const float BlendBand = 0.12f;
+    // Texels a receiver's sample reaches around its point: the PCSS disk (9) and the tent clamp (6.5), the normal offset
+    // (2.4) and a margin (Shading.hlsli).
+    private const float FilterReachTexels = 24f;
+
+    // Where a cascade's receivers lie for its light: its view (the light's LookAt), the light-space rectangle their samples
+    // reach and the farthest receiver from the light. A caster outside the rectangle, or entirely beyond that depth,
+    // shadows none of them.
+    internal readonly record struct ReceiverFootprint(Matrix LightView, Vector2 Min, Vector2 Max, float FarthestDepth)
+    {
+        public bool Shadows(BoundingBox caster)
+        {
+            var min = new Vector3(float.MaxValue);
+            var max = new Vector3(float.MinValue);
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var point = new Vector3(
+                    (corner & 1) == 0 ? caster.Min.X : caster.Max.X,
+                    (corner & 2) == 0 ? caster.Min.Y : caster.Max.Y,
+                    (corner & 4) == 0 ? caster.Min.Z : caster.Max.Z);
+                var p = Vector3.Transform(point, LightView);
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+
+            // LookAt views along -z: a point's depth from the light is -z.
+            return max.X >= Min.X && min.X <= Max.X && max.Y >= Min.Y && min.Y <= Max.Y && -max.Z <= FarthestDepth;
+        }
+    }
     private uint _refreshCount;
 
     internal struct FocusSnap
@@ -44,6 +75,9 @@ internal sealed class PristonShadowCascades
     public IReadOnlyList<Vector4> AtlasRects => _atlasRects;
     public IReadOnlyList<float> TexelWorldSizes => _texelWorldSizes;
     public IReadOnlyList<float> DepthRanges => _depthRanges;
+
+    // The receivers of each cascade at its last fit (Fit): valid to cull casters only while the camera is the one fitted.
+    public IReadOnlyList<ReceiverFootprint> Footprints => _footprints;
 
     // Far view depth of each cascade.
     public IReadOnlyList<float> Splits => _splits;
@@ -134,6 +168,36 @@ internal sealed class PristonShadowCascades
         _viewProjections[cascade] = view * projection;
         _texelWorldSizes[cascade] = 2f * radius / TileSize;
         _depthRanges[cascade] = depthRange;
+        _footprints[cascade] = Footprint(cascade, view, eye, forward, inverseView, tanX, tanY);
+    }
+
+    // The light-space footprint of the cascade's receivers: the camera slice it is chosen for (from view depth 0 for the
+    // first, Shading.hlsli SunShadow) and the previous slice's blend band, which reads it too, widened by the filter's reach.
+    private ReceiverFootprint Footprint(int cascade, Matrix lightView, Vector3 eye, Vector3 forward, Matrix inverseView, float tanX, float tanY)
+    {
+        var right = Vector3.Normalize(new Vector3(inverseView.M11, inverseView.M12, inverseView.M13));
+        var upward = Vector3.Normalize(new Vector3(inverseView.M21, inverseView.M22, inverseView.M23));
+        var start = cascade == 0 ? 0f : _splits[cascade - 1];
+        var near = cascade == 0 ? 0f : start - (start - (cascade == 1 ? 0f : _splits[cascade - 2])) * BlendBand;
+        var far = _splits[cascade];
+        var min = new Vector2(float.MaxValue);
+        var max = new Vector2(float.MinValue);
+        var farthest = float.MinValue;
+        foreach (var depth in (ReadOnlySpan<float>)[near, far])
+        {
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var x = (corner & 1) == 0 ? -tanX : tanX;
+                var y = (corner & 2) == 0 ? -tanY : tanY;
+                var point = Vector3.Transform(eye + (forward + right * x + upward * y) * depth, lightView);
+                min = Vector2.Min(min, new Vector2(point.X, point.Y));
+                max = Vector2.Max(max, new Vector2(point.X, point.Y));
+                farthest = MathF.Max(farthest, -point.Z);
+            }
+        }
+
+        var reach = _texelWorldSizes[cascade] * FilterReachTexels;
+        return new ReceiverFootprint(lightView, min - new Vector2(reach), max + new Vector2(reach), farthest + reach);
     }
 
     // The cascade's centre: the focus moved back by the sub-texel part of how far the focus has travelled across the
