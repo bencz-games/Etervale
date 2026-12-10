@@ -24,6 +24,6 @@ public static class SqlitePersistenceServiceCollectionExtensions
         }.ToString();
 
         services.AddSingleton<IDbConnectionFactory>(new SqliteConnectionFactory(databasePath));
-        return services.AddPristonRepositories(connectionString, static rb => rb.AddSQLite());
+        return services.AddPristonRepositories(connectionString, static rb => rb.AddSQLite(), SqliteRepositoryProxy.Wrap);
     }
 }

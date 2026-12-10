@@ -2,9 +2,13 @@ namespace PristonTale.Persistence.Abstractions.Characters;
 
 public interface ICharacterRepository
 {
+    [DatabaseRead]
     Task<IReadOnlyList<CharacterRecord>> ListByAccountAsync(long accountId, CancellationToken ct = default);
+    [DatabaseRead]
     Task<CharacterRecord?> FindByNameForAccountAsync(long accountId, string name, CancellationToken ct = default);
+    [DatabaseRead]
     Task<bool> NameExistsAsync(string name, CancellationToken ct = default);
+    [DatabaseRead]
     Task<IReadOnlyList<short>> UsedSlotsAsync(long accountId, CancellationToken ct = default);
     Task<CharacterRecord> CreateAsync(CharacterRecord record, CancellationToken ct = default);
 

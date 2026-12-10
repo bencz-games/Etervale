@@ -120,6 +120,9 @@ Hosted services are registered in the order of the startup table.
   directory that contains `PristonTale.sln`, else against the executable directory. It does not depend on the working
   directory. The directory is created if missing.
 - SQLite runs with WAL journaling and `synchronous=NORMAL`; `-wal` and `-shm` files sit next to the database.
+- SQLite repository calls run on threads of their own, never on the thread pool: four for the reads and one for the
+  writes ([persistence.md](persistence.md#providers)). A locked database holds those threads and queues the calls
+  behind them; the sessions, presence and tick go on, and the TCP report counts the calls waiting.
 - Environment form: `Database__Provider=Postgres`, `ConnectionStrings__Postgres="Host=...;Port=5433;..."`.
 - Start PostgreSQL with `docker compose up -d --wait`. `docker compose down` keeps the named volume; `down -v` deletes
   it.
@@ -377,7 +380,7 @@ outdated client protocol.
 | Line | Period |
 | --- | --- |
 | `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped, started p50, p99 after due; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
-| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s, N logins waiting for their password check` | `Server:ReportSeconds` (checked every 5 s) |
+| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s, N logins waiting for their password check, N SQLite calls waiting for a thread` | `Server:ReportSeconds` (checked every 5 s) |
 | `Refused connection from ...` | at most one per 5 s, with the count of suppressed lines |
 | `Closed ...: reason` | at most one per 1 s; normal reasons are never logged |
 | `Rejected <code> from ...: reason` | at most one per 5 s across all connections |

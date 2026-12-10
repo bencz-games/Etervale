@@ -26,6 +26,7 @@ public sealed record TreasuryMove(long ClanId, TreasuryKind Kind, long Amount, l
 public interface ICastleRepository
 {
     // The castle, or Empty before the first save.
+    [DatabaseRead]
     Task<CastleRecord> LoadAsync(CancellationToken ct = default);
 
     Task SaveAsync(CastleRecord castle, CancellationToken ct = default);
