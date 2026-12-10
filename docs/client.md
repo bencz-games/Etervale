@@ -126,7 +126,7 @@ waits up to 5 s for its reply, so the server stores the character before the con
 `Game1.Update` -> `GameClient.Update` (audio settings, display confirmation, `screen.Update`, pending screen swap).
 `Game1.Draw` -> `GameClient.Draw` -> `screen.Draw` and the confirmation overlay. `Game1.EndDraw` presents, then lets
 `PresentationController` capture the window size, apply changed settings (`UpdateBoundary`) and pace the frame
-(`Pace` sleeps toward the `maxFps` deadline; this is the frame limiter, after present).
+(`Pace` sleeps to 2 ms before the `maxFps` deadline and spins the rest; this is the frame limiter, after present).
 
 `GameplayScreen.Update` order: hand a fetched catalog to the HUD, build `HudWorldView`, `GameplayHud.Update` (sets
 `PointerCaptured`), copy HUD state into the scene (pointer capture, camera input enabled, mouse socket skills), debug
@@ -994,8 +994,8 @@ budget; never read files in `Update`/`Draw` after `BeginRemotePresence`. Resolve
   (`GameplayHud.KeyboardCaptured`); a new key handler must check it too.
 - Quest texts load on the thread pool; `GameplayHud.IconsIdle` waits for them so captures show the text.
 - `IPlayChannel.SendSkillCommandAsync` has a default no-op implementation; test doubles inherit it silently.
-- `PresentationController.Pace`, called from `Game1.EndDraw`, sleeps on the game thread by design (frame limiter after
-  present); do not move frame work after it.
+- `PresentationController.Pace`, called from `Game1.EndDraw`, sleeps and spins on the game thread by design (frame
+  limiter after present); do not move frame work after it.
 
 ## Related
 

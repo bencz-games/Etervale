@@ -15,6 +15,7 @@ internal sealed class PresentationController
 {
     // A changed display is kept only when confirmed within this many seconds.
     private const int ConfirmSeconds = 15;
+    private const int SpinMilliseconds = 2;
 
     private readonly PresentationSettings _shared;
     private readonly ClientSettingsStore _store;
@@ -138,15 +139,25 @@ internal sealed class PresentationController
         Accept();
     }
 
+    // Sleeps until SpinMilliseconds before the frame's deadline and spins the rest: a sleep ends up to a timer period late,
+    // so the frame starts within microseconds of its deadline, also when the limit leaves less than a period of slack.
     public long Pace(bool active)
     {
         var started = Stopwatch.GetTimestamp();
         var deadline = _pacer.Schedule(started, Stopwatch.Frequency, _applied.FrameLimit(active));
+        var spin = Stopwatch.Frequency * SpinMilliseconds / 1000;
         var now = started;
         while (now < deadline)
         {
-            var remainingMs = (deadline - now) * 1000d / Stopwatch.Frequency;
-            Thread.Sleep(Math.Clamp((int)Math.Ceiling(remainingMs), 1, 4));
+            if (deadline - now > spin)
+            {
+                Thread.Sleep(1);
+            }
+            else
+            {
+                Thread.SpinWait(64);
+            }
+
             now = Stopwatch.GetTimestamp();
         }
 
