@@ -8,6 +8,35 @@ internal static class FrameTimingTests
     public static IEnumerable<(string, Func<Task>)> Cases()
     {
         yield return ("presentation telemetry uses wall time and includes all updates before a draw", TimingAsync);
+        yield return ("frame budgets take the same share of each second at any frame rate above 60 FPS", BudgetAsync);
+    }
+
+    private static Task BudgetAsync()
+    {
+        var budget = new PristonTale.Gameplay.World.FrameBudget();
+        Assert.True(budget.Of(4d) == 4d, "the budget at the 60 FPS reference was not whole");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            budget.Observe(1d / 144d);
+        }
+
+        Assert.True(Math.Abs(budget.Of(4d) - 4d * 60d / 144d) < 1e-6, "the budget at 144 FPS was not its share of a second");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            budget.Observe(1d / 30d);
+        }
+
+        Assert.True(budget.Of(4d) == 4d, "a slow frame took more than the whole budget");
+        for (var frame = 0; frame < 300; frame++)
+        {
+            budget.Observe(1d / 1000d);
+        }
+
+        Assert.True(Math.Abs(budget.Of(4d) - 1d) < 1e-6, "the budget fell below a quarter at 1000 FPS");
+        budget.Observe(double.NaN);
+        budget.Observe(0d);
+        Assert.True(Math.Abs(budget.Of(4d) - 1d) < 1e-6, "an invalid frame time moved the budget");
+        return Task.CompletedTask;
     }
 
     private static Task TimingAsync()

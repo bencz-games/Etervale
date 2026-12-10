@@ -148,7 +148,7 @@ internal sealed class FieldResourceStreamer : IDisposable
     private double _maximumFieldUploadMilliseconds;
     private int _fieldUploadFrames;
 
-    public LoadedField Update()
+    public LoadedField Update(FrameBudget budget)
     {
         // A destination that is no longer preparing or uploading (published, failed or cancelled) holds nothing back.
         if (_priorityFieldId is not null && !InFlight(_priorityFieldId))
@@ -210,7 +210,8 @@ internal sealed class FieldResourceStreamer : IDisposable
         _fieldUploadFrames++;
         try
         {
-            // A soft budget between indivisible GPU calls, plus a hard cap on steps per frame.
+            // A soft budget between indivisible GPU calls (the 60 FPS one, scaled with the frame rate), plus a hard cap on
+            // steps per frame.
             for (var step = 0; step < FieldStreamingPolicy.MaximumUploadSteps; step++)
             {
                 if (!_stageUpload.MoveNext())
@@ -234,7 +235,7 @@ internal sealed class FieldResourceStreamer : IDisposable
                     return loaded;
                 }
 
-                if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= FieldStreamingPolicy.UploadBudgetMilliseconds)
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= budget.Of(FieldStreamingPolicy.UploadBudgetMilliseconds))
                 {
                     break;
                 }

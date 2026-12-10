@@ -149,7 +149,7 @@ the back buffer), clear, `GameScene.Draw` (renderer, effects, `ComposeScene`), g
 | Server requests (login, characters, inventory, progression, NPC, services) | `Task` from `IGameBackend`/`IPlayChannel` | Poll `IsCompleted` each `Update`, or read a `volatile` result set by a continuation (`HudInventoryController`) |
 | Upstream sends (movement, attack, skill cast) | `SendUpstream` attaches a fault logger; the connection enqueues into its send buffer | Fire and forget |
 | Presence stream | `GameServerConnection` receive loop -> bounded channel -> `GameScene.ReadPresenceAsync` (`Task.Run`) -> `_presenceQueue` | `DrainPresence` reads at most 64 updates per frame; a failing update is logged and skipped, the rest still apply |
-| Field streaming | `FieldResourceStreamer.Request`: stage and model parse, collision build, `PrepareStageTexturesAsync` on `Task.Run` | `Update` publishes through `AddStageIncrementally`: up to 32 steps and a 2 ms soft budget per frame |
+| Field streaming | `FieldResourceStreamer.Request`: stage and model parse, collision build, `PrepareStageTexturesAsync` on `Task.Run` | `Update` publishes through `AddStageIncrementally`: up to 32 steps and a 2 ms soft budget per frame at 60 FPS, scaled with the frame rate (`FrameBudget`) |
 | Remote actors | Composer `PrepareAsync` (`PristonActorLoader.Load` + `PrepareActorResourcesAsync`); a player's look prepares each part (body, head, weapon, shield) once for every look that wears it (`PlayerActorComposer`) | `RemoteEntityManager.Update` publishes one completed preparation per frame |
 | Ground loot models | `GroundLootPresentation` preparation tasks | `GroundLootPresentation.Update` |
 | HUD images and item icons | `HudSprites`/`HudIconCache` decode on the thread pool | Upload within a byte budget per `Update` (`HudSprites`: 512 KiB). The icon cache keeps only the last requested set (at most 512), so `GameplayHud.RequestIcons` always names the pack, the open shop and the open warehouse together |
@@ -245,7 +245,9 @@ server).
 
 ### Presence on the game thread
 
-`GameScene.DrainPresence` applies updates in arrival order until the queue is empty or 4 ms of the frame are spent,
+`GameScene.DrainPresence` applies updates in arrival order until the queue is empty or 4 ms of the frame are spent (at
+60 FPS; `FrameBudget` scales the presence and streaming budgets with the smoothed frame interval, down to a quarter at
+240 FPS, so they take the same share of each second),
 never fewer than 8 a frame (`PresenceBudget`, `MinPresencePerFrame`), so a burst spreads over frames. Per update: record
 field id, replace `Owner`, `RemoteEntityManager.ApplyServer`, apply a warp, ground loot, effects, skills, raise
 `PresenceObserved` (the HUD target frame, combat history and chat lines; a `CloseRequested` update ends the game), then
