@@ -5,7 +5,8 @@ namespace PristonTale.Engine3D.Rendering.Post;
 
 // Temporal anti-aliasing (Shaders/Passes/PostTemporal.fx): the projection is jittered by a Halton (2, 3) sequence of
 // eight sub-pixel offsets, surfaces write their screen motion, and the resolve blends this frame into a reprojected
-// history (two ping-pong HalfVector4 targets: compressed colour and view depth).
+// history (two ping-pong HalfVector4 targets: compressed colour and view depth). A scene rendered smaller than the
+// output (ClientSettings.RenderScale) is resolved by the Upscale technique into a history of the output's size.
 internal sealed class PristonTemporalAntiAliasing : IDisposable
 {
     public const string Asset = "Effects/PostTemporal";
@@ -30,6 +31,10 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
     private readonly EffectParameter _motion;
     private readonly EffectParameter _history;
     private readonly EffectParameter _texelSize;
+    private readonly EffectParameter _inputSize;
+    private readonly EffectParameter _jitter;
+    private readonly EffectTechnique _resolve;
+    private readonly EffectTechnique _upscale;
     // PostTemporal.fx Neighbourhood: the centre, its four sides, then its four corners.
     private static readonly Vector2[] Neighbourhood =
     [
@@ -59,6 +64,10 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _motion = parameters["Motion"];
         _history = parameters["History"];
         _texelSize = parameters["TexelSize"];
+        _inputSize = parameters["InputSize"];
+        _jitter = parameters["Jitter"];
+        _resolve = effect.Techniques["Resolve"];
+        _upscale = effect.Techniques["Upscale"];
         _reconstruction = parameters["Reconstruction"];
         _currentDirectionToWorld = parameters["CurrentDirectionToWorld"];
         _previousDirectionToClip = parameters["PreviousDirectionToClip"];
@@ -68,7 +77,9 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
 
     public void Invalidate() => _historyValid = false;
 
-    // Halton (2, 3) offset of a frame in pixels, centred on the sequence's mean so the image does not drift.
+    // Halton (2, 3) offset of a frame in pixels, centred on the sequence's mean so the image does not drift. A scene
+    // rendered smaller keeps the eight samples: a longer sequence (8 / scale^2) moved its sky about 30 % more from frame
+    // to frame at 50 % (the weather captures' sky-drift).
     public static Vector2 JitterPixels(long frame)
     {
         var index = (int)(((frame % JitterSamples) + JitterSamples) % JitterSamples) + 1;
@@ -134,9 +145,12 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         return weights;
     }
 
-    public RenderTarget2D Resolve(Texture2D scene, Texture2D motion, in PristonTemporalFrame frame)
+    // The resolved scene at outputWidth x outputHeight, scene's size or larger.
+    public RenderTarget2D Resolve(Texture2D scene, Texture2D motion, in PristonTemporalFrame frame, int outputWidth, int outputHeight)
     {
-        EnsureSize(scene.Width, scene.Height);
+        EnsureSize(outputWidth, outputHeight);
+        var upscale = outputWidth != scene.Width || outputHeight != scene.Height;
+        _effect.CurrentTechnique = upscale ? _upscale : _resolve;
         var previous = _index;
         _index ^= 1;
         _framesSinceReset = _historyValid ? _framesSinceReset + 1 : 0;
@@ -145,8 +159,18 @@ internal sealed class PristonTemporalAntiAliasing : IDisposable
         _scene.SetValue(scene);
         _motion.SetValue(motion);
         _history.SetValue(_histories[previous]);
-        _texelSize.SetValue(new Vector4(1f / scene.Width, 1f / scene.Height, scene.Width, scene.Height));
-        _reconstruction.SetValue(ReconstructionWeights(frame.JitterPixels, _weights));
+        if (upscale)
+        {
+            _texelSize.SetValue(new Vector4(1f / outputWidth, 1f / outputHeight, outputWidth, outputHeight));
+            _inputSize.SetValue(new Vector4(1f / scene.Width, 1f / scene.Height, scene.Width, scene.Height));
+            _jitter.SetValue(new Vector4(frame.JitterPixels, FilterSharpness, 0f));
+        }
+        else
+        {
+            _texelSize.SetValue(new Vector4(1f / scene.Width, 1f / scene.Height, scene.Width, scene.Height));
+            _reconstruction.SetValue(ReconstructionWeights(frame.JitterPixels, _weights));
+        }
+
         _currentDirectionToWorld.SetValue(Matrix.Invert(RotationOnly(frame.View) * frame.Projection));
         _previousDirectionToClip.SetValue(RotationOnly(frame.PreviousView) * frame.PreviousProjection);
         _blendParams.SetValue(new Vector4(MathF.Max(RestWeight, ramp), MathF.Max(MovingWeight, ramp), MovingSpeed, VarianceGamma));

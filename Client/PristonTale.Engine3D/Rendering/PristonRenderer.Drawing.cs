@@ -166,7 +166,7 @@ public sealed partial class PristonRenderer
     // actor (or shaded again over a pre-pass) does not cover it; the lit actor, nearer, covers it inside the silhouette.
     private void DrawOutlines(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items, ref int drawCalls, ref int triangles)
     {
-        var pixels = OutlinePixels * MathF.Max(1f, _sceneTargets.Height / 600f);
+        var pixels = OutlinePixels * MathF.Max(1f, _sceneTargets.OutputHeight / 600f);
         var push = -_reflectionFrame.Projection.M43 * OutlineDepthPush;
         for (var i = 0; i < items.Count; i++)
         {
@@ -183,7 +183,7 @@ public sealed partial class PristonRenderer
             var color = new Vector4(batch.Outline.X, batch.Outline.Y, batch.Outline.Z, 1f);
             foreach (var (x, y) in OutlineDirections)
             {
-                var parameters = new Vector4(x * shift * 2f / _sceneTargets.Width, y * shift * 2f / _sceneTargets.Height, push, OutlineDepthPush);
+                var parameters = new Vector4(x * shift * 2f / _sceneTargets.OutputWidth, y * shift * 2f / _sceneTargets.OutputHeight, push, OutlineDepthPush);
                 if (batch.Gltf is { } gltf)
                 {
                     _shaders.SelectGltfSurface(gltf, batch.SkinPalette, Vector3.Zero, false, batch.FloorLight, batch.Shade,

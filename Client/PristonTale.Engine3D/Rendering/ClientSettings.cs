@@ -16,6 +16,7 @@ public sealed record ClientSettings
 {
     // MSAA takes 2 or 4 samples.
     public const int MostMultiSamples = 4;
+    public const int MinRenderScale = 50;
 
     public const int CurrentVersion = 1;
     public const string EnglishLanguage = "en";
@@ -91,6 +92,9 @@ public sealed record ClientSettings
     // The preset the rendering options below came from (WithQuality); Custom once one of them is changed by hand.
     public GraphicsQuality Quality { get; init; } = GraphicsQuality.High;
     public AntiAliasingMode AntiAliasing { get; init; } = AntiAliasingMode.Taa;
+    // The share of the output's width and height the scene renders at, in percent (50-100); the temporal resolve
+    // reconstructs the output from the jittered frames, so below 100 it applies with Taa only. Not part of the presets.
+    public int RenderScale { get; init; } = 100;
     // Automatic exposure (luminance histogram, adaptation over time); off uses the light model's incident reading.
     public bool AutoExposure { get; init; } = true;
     // Exposure compensation in stops, -3..3, added to the automatic or fixed exposure.
@@ -135,6 +139,7 @@ public sealed record ClientSettings
             DebugView = Enum.IsDefined(DebugView) ? DebugView : defaults.DebugView,
             Quality = Enum.IsDefined(Quality) ? Quality : defaults.Quality,
             AntiAliasing = Enum.IsDefined(AntiAliasing) ? AntiAliasing : defaults.AntiAliasing,
+            RenderScale = RenderScale is >= MinRenderScale and <= 100 ? RenderScale : defaults.RenderScale,
             ExposureCompensation = float.IsFinite(ExposureCompensation) && ExposureCompensation is >= -3f and <= 3f
                 ? ExposureCompensation
                 : defaults.ExposureCompensation,
@@ -262,6 +267,7 @@ public sealed record ClientSettings
             && DebugView == other.DebugView
             && MultiSampleCount == other.MultiSampleCount
             && AntiAliasing == other.AntiAliasing
+            && RenderScale == other.RenderScale
             && AutoExposure == other.AutoExposure
             && ExposureCompensation == other.ExposureCompensation
             && Tonemapper == other.Tonemapper

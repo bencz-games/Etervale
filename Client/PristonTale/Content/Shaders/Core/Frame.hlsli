@@ -18,6 +18,7 @@
     float3 GroundAmbient;   /* ambient radiance of downward-facing surfaces */ \
     float BlinkPulse;       /* the global [0.35, 1] pulse of blinking materials */ \
     float EmissionScale;    /* radiance of emissive albedo 1: at least 1 / Exposure, brighter at night */ \
-    float3 FrameReserved;
+    float MipBias;          /* log2 of the scene's share of the output size (<= 0): the surfaces' texture LOD bias */ \
+    float2 FrameReserved;
 
 #endif

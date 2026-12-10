@@ -255,9 +255,15 @@ if (args.Length == 4 && args[0] == "--capture-shadows")
     return 0;
 }
 
-if (args.Length == 4 && args[0] == "--capture-weather")
+if (args.Length is 4 or 5 && args[0] == "--capture-weather")
 {
-    using var probe = new WeatherCaptureProbe(args[1], args[2], args[3]);
+    var renderScale = args.Length == 5 ? int.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture) : 100;
+    if (renderScale is < PristonTale.Engine3D.Rendering.ClientSettings.MinRenderScale or > 100)
+    {
+        throw new ArgumentOutOfRangeException(nameof(args), $"render scale {renderScale} is outside {PristonTale.Engine3D.Rendering.ClientSettings.MinRenderScale}-100");
+    }
+
+    using var probe = new WeatherCaptureProbe(args[1], args[2], args[3], renderScale);
     probe.Run();
     return 0;
 }

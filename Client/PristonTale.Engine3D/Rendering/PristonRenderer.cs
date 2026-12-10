@@ -123,6 +123,8 @@ public sealed partial class PristonRenderer : IDisposable
     private bool _volumetricLight = true;
     private bool _imageBasedLighting = true;
     private int _lampShadowRedraw;
+    // The share of the output's size the scene renders at with temporal anti-aliasing (ClientSettings.RenderScale).
+    private float _renderScale = 1f;
     // The depth pre-pass writes depth, linear depth, normals and motion, never the scene colour.
     private static readonly BlendState PrepassBlend = CreatePrepassBlend();
     private Vector3 _sunShadowFocus;
@@ -214,6 +216,7 @@ public sealed partial class PristonRenderer : IDisposable
         CloudQuality = settings.CloudQuality;
         _fullShadowRefresh = true;
         _multiSampleCount = settings.AntiAliasing == AntiAliasingMode.Msaa ? Math.Clamp(settings.MultiSampleCount, 2, ClientSettings.MostMultiSamples) : 0;
+        _renderScale = settings.RenderScale / 100f;
         ShadowsEnabled = settings.ShadowsEnabled;
         DistanceFog = PristonDistanceFog.For(settings.DistanceFog);
         DebugView = settings.DebugView;
@@ -225,7 +228,7 @@ public sealed partial class PristonRenderer : IDisposable
             $"to {PristonShadowCascades.ShadowDistance:0} units, {settings.ShadowFilter}; ambient occlusion={settings.AmbientOcclusion}; " +
             $"contact shadows={settings.ContactShadows}; lamp shadows={_lampShadows.Lamps} x {settings.LampShadowTileSize}; " +
             $"anti-aliasing={settings.AntiAliasing}" +
-            $"{(_multiSampleCount > 0 ? $" {_multiSampleCount}x" : string.Empty)}; shadow update={FormatUpdateRate(_shadowUpdateRate)}; " +
+            $"{(_multiSampleCount > 0 ? $" {_multiSampleCount}x" : string.Empty)}; render scale={(settings.AntiAliasing == AntiAliasingMode.Taa ? settings.RenderScale : 100)}%; shadow update={FormatUpdateRate(_shadowUpdateRate)}; " +
             $"shadows={ShadowsEnabled}; local lights={_maxLocalLights}; distance fog={settings.DistanceFog}; auto exposure={settings.AutoExposure}; " +
             $"compensation={settings.ExposureCompensation:+0.0;-0.0;0} EV; tonemapper={settings.Tonemapper}; bloom={settings.Bloom}; " +
             $"grade={settings.ColorGrading}; sharpening={settings.Sharpening:0.00}; debug view={DebugView}.");
@@ -538,7 +541,7 @@ public sealed partial class PristonRenderer : IDisposable
         // The depth pre-pass pays for itself: the lit pass shades each pixel once and the light tiles get depth bounds.
         var prepass = _multiSampleCount == 0 && DebugView != PristonDebugView.Overdraw;
         // Binding the scene target ends the caller's render pass, so the profiler can reset its timestamps outside one.
-        _sceneTargets.Begin(_multiSampleCount, temporal, prepass);
+        _sceneTargets.Begin(_multiSampleCount, temporal, prepass, _renderScale);
         Profiler.BeginFrame();
         Profiler.Begin(RenderSection.Frame);
         EnsureBatchLists();
@@ -617,7 +620,8 @@ public sealed partial class PristonRenderer : IDisposable
             EmissionScale: _exposure.EmissionScale,
             Motion: motion,
             Shadows: new PristonShadowFrame(_cascades, ShadowFilterOfHour(), null, Vector2.Zero, temporal ? _motionFrame % 8 : 0f),
-            LampShadows: lampShadows);
+            LampShadows: lampShadows,
+            MipBias: MathF.Log2(_sceneTargets.Scale));
         PristonUnlitEffect.SceneExposure = displayScale;
         _temporalFrame = new PristonTemporalFrame(
             camera.View,

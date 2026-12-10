@@ -369,6 +369,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         private readonly EffectParameter _exposure;
         private readonly EffectParameter _sunDirection;
         private readonly EffectParameter _frameTime;
+        private readonly EffectParameter _mipBias;
         private readonly EffectParameter _sunColor;
         private readonly EffectParameter _displayOutput;
         private readonly EffectParameter _skyAmbient;
@@ -499,6 +500,7 @@ internal sealed class PristonShaderLibrary : IDisposable
             _exposure = Parameter("Exposure");
             _sunDirection = Parameter("SunDirection");
             _frameTime = Parameter("FrameTime");
+            _mipBias = Parameter("MipBias");
             _sunColor = Parameter("SunColor");
             _displayOutput = Parameter("DisplayOutput");
             _skyAmbient = Parameter("SkyAmbient");
@@ -640,6 +642,7 @@ internal sealed class PristonShaderLibrary : IDisposable
             _exposure?.SetValue(frame.Exposure);
             _sunDirection?.SetValue(-Vector3.Normalize(lighting.Sun.Direction));
             _frameTime?.SetValue(constants.AnimationTime);
+            _mipBias?.SetValue(frame.MipBias);
             _sunColor?.SetValue(lighting.Sun.DiffuseColor);
             _displayOutput?.SetValue(frame.DisplayOutput ? 1f : 0f);
             _skyAmbient?.SetValue(lighting.AmbientColor);
@@ -710,8 +713,11 @@ internal sealed class PristonShaderLibrary : IDisposable
             _localLightColor?.SetValue(lightColors);
         }
 
+        // The shadow maps' resolution is not the scene's: their casters read the textures without the scene's LOD bias,
+        // until the next ApplyFrame.
         public void ApplyCasterFrame(Matrix viewProjection, float animationTime, Vector4 casterLight)
         {
+            _mipBias?.SetValue(0f);
             _casterViewProjection?.SetValue(viewProjection);
             _casterLight?.SetValue(casterLight);
             _vertexAnimTime?.SetValue(animationTime);

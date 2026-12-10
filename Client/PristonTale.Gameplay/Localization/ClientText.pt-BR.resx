@@ -674,6 +674,8 @@ seguem para a torre alta.</value></data>
   <data name="Settings.AntiAliasing" xml:space="preserve"><value>Antisserrilhamento: {0}</value></data>
   <data name="Settings.AntiAliasingMsaa" xml:space="preserve"><value>Antisserrilhamento: MSAA {0}x</value></data>
   <data name="Settings.AntiAliasingOff" xml:space="preserve"><value>Antisserrilhamento: desligado</value></data>
+  <data name="Settings.RenderScale" xml:space="preserve"><value>Escala de resolução: {0}%</value></data>
+  <data name="Settings.RenderScaleNeedsTaa" xml:space="preserve"><value>Escala de resolução: {0}% (100% sem TAA)</value></data>
   <data name="Settings.BackgroundFps" xml:space="preserve"><value>FPS em segundo plano: {0}</value></data>
   <data name="Settings.BackgroundFpsForeground" xml:space="preserve"><value>FPS em segundo plano: limite do primeiro plano</value></data>
   <data name="Settings.Clouds" xml:space="preserve"><value>Nuvens: {0}</value></data>

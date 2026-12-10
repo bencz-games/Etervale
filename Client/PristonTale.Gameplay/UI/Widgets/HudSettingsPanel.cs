@@ -12,18 +12,19 @@ internal sealed class HudSettingsPanel
     public const int BoxX = 50;
     public const int BoxY = 45;
     public const int SizeW = 9;
-    public const int SizeH = 14;
+    public const int SizeH = 15;
     private const int RowHeight = 17;
     private const int CloudQualities = (int)CloudQuality.High + 1;
 
     private static readonly int[] FrameLimits = [0, 30, 60, 90, 120, 144, 165, 240, 360];
     private static readonly int[] ShadowSizes = [1024, 2048, 4096, 8192];
+    private static readonly int[] RenderScales = [ClientSettings.MinRenderScale, 67, 75, 85, 100];
     private static readonly int WindowModes = Enum.GetValues<WindowMode>().Length;
     private static readonly int AntiAliasingModes = Enum.GetValues<AntiAliasingMode>().Length;
     private static readonly GraphicsQuality[] Presets = [GraphicsQuality.Low, GraphicsQuality.Medium, GraphicsQuality.High, GraphicsQuality.Ultra];
     private static readonly int[] ShadowUpdateRates = [30, 60, 120, 0];
     private readonly PresentationSettings _settings;
-    private readonly string[] _labels = new string[20];
+    private readonly string[] _labels = new string[21];
     private ClientSettings _labelSettings;
 
     public HudSettingsPanel(PresentationSettings settings) => _settings = settings;
@@ -62,16 +63,17 @@ internal sealed class HudSettingsPanel
                 7 => current with { MaxFps = Cycle(FrameLimits, current.MaxFps, direction) },
                 8 => current with { BackgroundMaxFps = Cycle(FrameLimits, current.BackgroundMaxFps, direction) },
                 9 => current with { Quality = GraphicsQuality.Custom, AntiAliasing = (AntiAliasingMode)(((int)current.AntiAliasing + direction + AntiAliasingModes) % AntiAliasingModes) },
-                10 => current with { Quality = GraphicsQuality.Custom, ShadowMapSize = Cycle(ShadowSizes, current.ShadowMapSize, direction) },
-                11 => current.WithQuality(NextPreset(current.Quality, direction)),
-                12 => current with { Quality = GraphicsQuality.Custom, ShadowUpdateRate = Cycle(ShadowUpdateRates, current.ShadowUpdateRate, direction) },
-                13 => current with { Quality = GraphicsQuality.Custom, ShadowsEnabled = !current.ShadowsEnabled },
-                14 => current with { ClassicTargetHealthBar = !current.ClassicTargetHealthBar },
-                15 => current with { ClassicNamePlates = !current.ClassicNamePlates },
-                16 => current with { WeatherEnabled = !current.WeatherEnabled },
-                17 => current with { RealisticSky = !current.RealisticSky },
-                18 => current with { Quality = GraphicsQuality.Custom, CloudQuality = (CloudQuality)(((int)current.CloudQuality + direction + CloudQualities) % CloudQualities) },
-                19 => current with { Language = NextLanguage(current.Language, direction) },
+                10 => current with { RenderScale = Cycle(RenderScales, current.RenderScale, direction) },
+                11 => current with { Quality = GraphicsQuality.Custom, ShadowMapSize = Cycle(ShadowSizes, current.ShadowMapSize, direction) },
+                12 => current.WithQuality(NextPreset(current.Quality, direction)),
+                13 => current with { Quality = GraphicsQuality.Custom, ShadowUpdateRate = Cycle(ShadowUpdateRates, current.ShadowUpdateRate, direction) },
+                14 => current with { Quality = GraphicsQuality.Custom, ShadowsEnabled = !current.ShadowsEnabled },
+                15 => current with { ClassicTargetHealthBar = !current.ClassicTargetHealthBar },
+                16 => current with { ClassicNamePlates = !current.ClassicNamePlates },
+                17 => current with { WeatherEnabled = !current.WeatherEnabled },
+                18 => current with { RealisticSky = !current.RealisticSky },
+                19 => current with { Quality = GraphicsQuality.Custom, CloudQuality = (CloudQuality)(((int)current.CloudQuality + direction + CloudQualities) % CloudQualities) },
+                20 => current with { Language = NextLanguage(current.Language, direction) },
                 _ => current
             };
             return;
@@ -216,18 +218,21 @@ internal sealed class HudSettingsPanel
             : settings.AntiAliasing == AntiAliasingMode.Off
                 ? ClientText.Get("Settings.AntiAliasingOff")
                 : ClientText.Format("Settings.AntiAliasing", settings.AntiAliasing.ToString().ToUpperInvariant());
-        _labels[10] = ClientText.Format("Settings.SunShadow", settings.ShadowMapSize);
-        _labels[11] = ClientText.Format("Settings.Quality", ClientText.Get("Settings.Quality." + settings.Quality));
-        _labels[12] = settings.ShadowUpdateRate == 0
+        _labels[10] = settings.AntiAliasing == AntiAliasingMode.Taa
+            ? ClientText.Format("Settings.RenderScale", settings.RenderScale)
+            : ClientText.Format("Settings.RenderScaleNeedsTaa", settings.RenderScale);
+        _labels[11] = ClientText.Format("Settings.SunShadow", settings.ShadowMapSize);
+        _labels[12] = ClientText.Format("Settings.Quality", ClientText.Get("Settings.Quality." + settings.Quality));
+        _labels[13] = settings.ShadowUpdateRate == 0
             ? ClientText.Get("Settings.ShadowAnimationEveryFrame")
             : ClientText.Format("Settings.ShadowAnimation", settings.ShadowUpdateRate);
-        _labels[13] = ClientText.Get(settings.ShadowsEnabled ? "Settings.ShadowsOn" : "Settings.ShadowsOff");
-        _labels[14] = ClientText.Get(settings.ClassicTargetHealthBar ? "Settings.TargetHealthClassic" : "Settings.TargetHealthAlways");
-        _labels[15] = ClientText.Get(settings.ClassicNamePlates ? "Settings.NamePlatesClassic" : "Settings.NamePlatesCompact");
-        _labels[16] = ClientText.Get(settings.WeatherEnabled ? "Settings.WeatherOn" : "Settings.WeatherOff");
-        _labels[17] = ClientText.Get(settings.RealisticSky ? "Settings.SkyRealistic" : "Settings.SkyClassic");
-        _labels[18] = ClientText.Format("Settings.Clouds", ClientText.Get("Settings.Clouds." + settings.CloudQuality));
-        _labels[19] = ClientText.Format("Settings.Language", ClientText.Get("Language." + settings.Language));
+        _labels[14] = ClientText.Get(settings.ShadowsEnabled ? "Settings.ShadowsOn" : "Settings.ShadowsOff");
+        _labels[15] = ClientText.Get(settings.ClassicTargetHealthBar ? "Settings.TargetHealthClassic" : "Settings.TargetHealthAlways");
+        _labels[16] = ClientText.Get(settings.ClassicNamePlates ? "Settings.NamePlatesClassic" : "Settings.NamePlatesCompact");
+        _labels[17] = ClientText.Get(settings.WeatherEnabled ? "Settings.WeatherOn" : "Settings.WeatherOff");
+        _labels[18] = ClientText.Get(settings.RealisticSky ? "Settings.SkyRealistic" : "Settings.SkyClassic");
+        _labels[19] = ClientText.Format("Settings.Clouds", ClientText.Get("Settings.Clouds." + settings.CloudQuality));
+        _labels[20] = ClientText.Format("Settings.Language", ClientText.Get("Language." + settings.Language));
     }
 
     private static string NextLanguage(string language, int direction)

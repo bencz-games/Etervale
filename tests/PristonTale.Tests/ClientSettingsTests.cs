@@ -33,7 +33,8 @@ internal static class ClientSettingsTests
             LampShadowTileSize = 0,
             ShadowUpdateRate = 75,
             RefreshRate = -9,
-            Monitor = -2
+            Monitor = -2,
+            RenderScale = ClientSettings.MinRenderScale - 1
         };
         Assert.True(settings.Validate(NullClientLog.Instance) == new ClientSettings(), "invalid settings did not restore safe defaults");
         Assert.True(new ClientSettings { ServerAddress = " " }.Validate(NullClientLog.Instance).ServerAddress == new ClientSettings().ServerAddress,
@@ -48,6 +49,10 @@ internal static class ClientSettingsTests
         Assert.True(settings.Validate(NullClientLog.Instance) == settings, "valid custom mode or frame limit was lost");
         Assert.True(settings.HasSameDisplay(settings with { MaxFps = 60, UiScale = 1.2f, MusicEnabled = false, SoundEnabled = false }), "non-device settings triggered display reset");
         Assert.True(!settings.HasSameDisplay(settings with { RefreshRate = 144 }), "refresh change missed display reset");
+        Assert.True(new ClientSettings { RenderScale = 101 }.Validate(NullClientLog.Instance).RenderScale == 100
+            && new ClientSettings { RenderScale = 67 }.Validate(NullClientLog.Instance).RenderScale == 67, "the render scale's limits were not kept");
+        Assert.True(!settings.HasSameRendering(settings with { RenderScale = 75 }) && settings.HasSameDisplay(settings with { RenderScale = 75 }),
+            "a render scale change did not reach the renderer or reset the display");
         return Task.CompletedTask;
     }
 

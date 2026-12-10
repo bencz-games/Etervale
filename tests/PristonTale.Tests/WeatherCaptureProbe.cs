@@ -75,6 +75,7 @@ internal sealed class WeatherCaptureProbe : Game
 
     private readonly string _assetRoot;
     private readonly string _output;
+    private readonly int _renderScale;
     private readonly PresentationSettings _presentation = new();
     private PristonRenderer _renderer = null!;
     private PristonSkyLibrary _sky = null!;
@@ -90,10 +91,11 @@ internal sealed class WeatherCaptureProbe : Game
     private double _seconds;
     private double _shotSeconds;
 
-    public WeatherCaptureProbe(string assetRoot, string contentRoot, string output)
+    public WeatherCaptureProbe(string assetRoot, string contentRoot, string output, int renderScale)
     {
         _assetRoot = assetRoot;
         _output = output;
+        _renderScale = renderScale;
         _ = new GraphicsDeviceManager(this)
         {
             PreferredBackBufferWidth = Width,
@@ -124,7 +126,7 @@ internal sealed class WeatherCaptureProbe : Game
         _rain = new PristonRain(GraphicsDevice, Content);
         _target = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.Depth24Stencil8);
         _rain.Occlusion.Reset(_collision);
-        _presentation.ApplyRendering(new ClientSettings());
+        _presentation.ApplyRendering(new ClientSettings { RenderScale = _renderScale });
     }
 
     protected override void Update(GameTime gameTime)
@@ -143,7 +145,7 @@ internal sealed class WeatherCaptureProbe : Game
         _renderer.MorningMist = shot.Mist ? RicartenField.Definition.MorningMistStrength : 0f;
         if (_renderer.RealisticSky == shot.Classic)
         {
-            _presentation.ApplyRendering(new ClientSettings { RealisticSky = !shot.Classic });
+            _presentation.ApplyRendering(new ClientSettings { RealisticSky = !shot.Classic, RenderScale = _renderScale });
         }
 
         _seconds += Step;

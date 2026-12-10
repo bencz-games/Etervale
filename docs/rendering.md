@@ -233,13 +233,13 @@ and lamps at full.
 
 | Target | Format | Notes |
 |---|---|---|
-| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite` or the realistic sky's `SkyScene`. |
+| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite` or the realistic sky's `SkyScene`. With `Taa` and a viewport covering the caller's target, the caller's size times `renderScale` (as is every target below sized from the scene), the viewport scaled with it (`PristonSceneTargets.Viewport`). |
 | Motion | HalfVector4 | TAA only: uv motion, previous view depth, view depth (negative on cut-outs). |
 | Linear depth, normals | R32F, RGBA8 | Pre-pass only; `SceneLinearDepth` exposes the depth to effects (null without pre-pass). |
 | Sky | sRGB codes in half floats | Dome layers with original blends, or the realistic sky, decoded into the scene. |
 | Sun shadow atlas | D32F depth surface, `shadowMapSize` | 2x2 tiles from two cascades; casters write depth only (an opaque caster runs no pixel shader) and the lighting samples it; falls back by halves to 1024 if allocation fails. |
 | Lamp shadow atlas | R32F | One row per lamp, six faces of `lampShadowTileSize`. |
-| TAA history | 2 x HalfVector4 | Compressed colour and view depth, ping-pong. |
+| TAA history | 2 x HalfVector4 | Compressed colour and view depth, ping-pong; the caller's size, which the resolve outputs whatever the scene's. |
 | Environment | 64-px face atlas, octahedral 128 base + 5 levels atlas, 32x32 BRDF LUT, SH buffer (10 entries) | Rebuilt every 250 ms. |
 | Post | bloom pyramid (6 levels from half resolution), 8-bit LDR target for FXAA/SMAA, SMAA edges/weights | |
 
@@ -492,6 +492,13 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history and show no
   frame's jitter over their fine texture. The current frame's nine Gaussian weights depend only on the jitter and are
   computed once a frame (`ReconstructionWeights`). Volumetric and AO noise rotate per frame only with TAA.
+  Below 100% `renderScale` the `Upscale` technique resolves into the caller's size: the same Gaussian, now of each
+  input neighbour's jittered sample's distance (in input pixels) from the output pixel, computed per pixel, and the
+  current weight times the nearest sample's weight, so an output pixel far from every sample keeps more of its
+  history; the jitter keeps its eight samples (a longer sequence moved the sky more from frame to frame). The scene's
+  surfaces read their textures with a LOD bias of log2 of the scale
+  (`FRAME_CONSTANTS` `MipBias`); the shadow casters and the sky's capture and environment faces, whose resolution is
+  not the scene's, read them without it. The hover outline is measured in output pixels.
 - **Draw order:** a material's state sort key holds 16 bits of an FNV-1a hash of its base texture's name past the
   loader's absolute folder, folded to lower case, so batches tied in state and depth draw in one order on every install
   and in every process (an object's own hash code depends on what else the process allocated).

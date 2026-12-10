@@ -155,7 +155,7 @@ internal static class HudInteractionTests
             "NPC help box escaped 800x600");
         Assert.True(HudNpcPanel.Box == new Rectangle(50, 45, 352, 352), "NPC help box differs from QuestMessageBoxPosi2/Size2");
         Assert.True(design.Contains(HudSettingsPanel.Box) && HudSettingsPanel.Box.Contains(HudSettingsPanel.OkButton)
-            && HudSettingsPanel.Box.Contains(HudSettingsPanel.Row(15)), "settings rows escaped the help box");
+            && HudSettingsPanel.Box.Contains(HudSettingsPanel.Row(21)), "settings rows escaped the help box");
         AssertDisjointInside([HudMessageBox.Accept, HudMessageBox.Reject], HudMessageBox.Bounds, "message box buttons");
         HudMessageBox.Place(HudLayout.Create(1920, 1080));
         Assert.True(HudMessageBox.Bounds == new Rectangle(876, 478, HudMessageBox.VisibleWidth, HudMessageBox.Height) && HudMessageBox.Bounds.Contains(HudMessageBox.Accept)

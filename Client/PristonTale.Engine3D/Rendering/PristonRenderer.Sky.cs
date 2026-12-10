@@ -26,7 +26,8 @@ public sealed partial class PristonRenderer
             ShadowsEnabled = false,
             LampFactor = 0f,
             Fog = PristonDistanceFog.Disabled,
-            FogSky = new PristonFogSky(_textureLoader.White, false, Vector3.Up, Vector3.Zero)
+            FogSky = new PristonFogSky(_textureLoader.White, false, Vector3.Up, Vector3.Zero),
+            MipBias = 0f
         };
     }
 

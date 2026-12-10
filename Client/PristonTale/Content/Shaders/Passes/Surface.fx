@@ -420,7 +420,7 @@ SurfaceOut PS_Masked(VSOut i)
 // blended in sRGB); DrawOpacity cross-fades two profiles. The vertex stage decodes the tint, so it is encoded back.
 float4 PS_Sky(VSOut i) : SV_Target0
 {
-    float4 texel = BaseColorMap.Sample(BaseColorSampler, i.Uv.xy);
+    float4 texel = BaseColorMap.SampleBias(BaseColorSampler, i.Uv.xy, MipBias);
     return float4(texel.rgb * LinearToSrgb(i.Color.rgb), texel.a * i.Color.a);
 }
 
@@ -465,7 +465,7 @@ float4 PS_CasterMasked(CasterOut i) : SV_Target0
 #ifdef GLTF
     clip(GltfCoverage(i.Uv, i.Uv1, float4(1.0, 1.0, 1.0, i.Alpha)) - AlphaCutoff);
 #else
-    clip(BaseColorMap.Sample(BaseColorSampler, i.Uv).a * i.Alpha - AlphaCutoff);
+    clip(BaseColorMap.SampleBias(BaseColorSampler, i.Uv, MipBias).a * i.Alpha - AlphaCutoff);
 #endif
     return CasterDepth(i);
 }
