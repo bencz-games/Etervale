@@ -16,6 +16,18 @@ namespace PristonTale.Engine3D.Rendering;
 // The actor API: adding and removing actors, their motion, world, look, bounds, bones and attachments.
 public sealed partial class PristonRenderer
 {
+    // A setter leaves the palette to the frame's animation update (AdvanceAnimation), which samples each actor once with its
+    // crowd level of detail and finds the new world or motion itself (ActorRuntime.PaletteIsCurrent, ActorPose.NeedsSample):
+    // updating here too posed an actor moved every frame twice a frame and re-sampled the far ones the level of detail
+    // keeps. Without that update (an external clock drives the poses) the setter updates the palette at once.
+    private void UpdateAfterSet(ActorRuntime runtime)
+    {
+        if (UseExternalAnimationClock)
+        {
+            UpdateActor(runtime);
+        }
+    }
+
     public void SetActorMotion(ActorHandle handle, MotionCode motion)
     {
         if (!TryResolveActor(handle, out var runtime))
@@ -24,7 +36,7 @@ public sealed partial class PristonRenderer
         }
 
         runtime.SetMotion(motion);
-        UpdateActor(runtime);
+        UpdateAfterSet(runtime);
     }
 
     // The weapon variant of a skill clip for the actor's equipment (see PristonMotionSelection.SkillVariant).
@@ -40,7 +52,7 @@ public sealed partial class PristonRenderer
         }
 
         runtime.ForceMotionIndex(motionIndex);
-        UpdateActor(runtime);
+        UpdateAfterSet(runtime);
     }
 
     public void RestartActorMotion(ActorHandle handle, MotionCode motion)
@@ -49,7 +61,7 @@ public sealed partial class PristonRenderer
             return;
 
         runtime.ForceMotion(motion);
-        UpdateActor(runtime);
+        UpdateAfterSet(runtime);
     }
 
     public void SeekActorMotion(ActorHandle handle, int framesFromStart)
@@ -60,7 +72,7 @@ public sealed partial class PristonRenderer
         }
 
         runtime.SeekMotion(framesFromStart);
-        UpdateActor(runtime);
+        UpdateAfterSet(runtime);
     }
 
     public void SetActorHidden(ActorHandle handle, bool hidden)
@@ -87,7 +99,7 @@ public sealed partial class PristonRenderer
         }
 
         runtime.World = world;
-        UpdateActor(runtime);
+        UpdateAfterSet(runtime);
     }
 
     public void SetActorColorAdd(ActorHandle handle, Vector3 colorAdd)
