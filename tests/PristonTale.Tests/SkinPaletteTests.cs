@@ -10,7 +10,7 @@ internal static class SkinPaletteTests
     {
         yield return ("shared skin palettes preserve affine positions, normals, tails and reuse", PackingAsync);
         yield return ("affine palette bounds match scalar corner expansion", BoundsAsync);
-        yield return ("the palette atlas places a pose and its previous pose once a frame, again after a change", AtlasRowsAsync);
+        yield return ("the palette atlas places a pose and its previous pose once a frame, again after a change, and a still pose once", AtlasRowsAsync);
     }
 
     private static Task AtlasRowsAsync()
@@ -34,7 +34,10 @@ internal static class SkinPaletteTests
         first.Pack(2);
         Assert.True(rows.Place(first) && PristonPaletteRows.Bases(first).X == 18f, "a pose packed again is placed again");
         rows.MotionFrame = 3;
+        var placed = rows.Count;
         Assert.True(rows.Place(second), "another motion frame places the palette again");
+        Assert.True(PristonPaletteRows.Bases(second) == new Vector4(placed, placed, 0f, 0f) && rows.Count == placed + 3,
+            "a palette not packed in the motion frame did not move: its pose is placed once and is its previous pose too");
 
         var other = new PristonPaletteRows();
         other.BeginFrame(2);

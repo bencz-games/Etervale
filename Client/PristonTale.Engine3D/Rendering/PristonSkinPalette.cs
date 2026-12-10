@@ -27,6 +27,8 @@ internal sealed class PristonSkinPalette
     internal uint AtlasRevision { get; set; }
     internal uint AtlasMotionFrame { get; set; }
     internal int AtlasBase { get; set; }
+    // The first row of the previous frame's pose: AtlasBase itself for a palette not packed in that frame (PreviousRows).
+    internal int AtlasPreviousBase { get; set; }
 
     // frame: the renderer's motion frame (PristonRenderer.MotionFrame) the pose belongs to. The first pack of a frame
     // keeps the rows it replaces as the previous pose of the motion vectors.
