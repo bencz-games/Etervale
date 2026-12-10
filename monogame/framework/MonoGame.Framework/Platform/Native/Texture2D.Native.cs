@@ -168,7 +168,7 @@ public partial class Texture2D : Texture
     private void ValidateParams<T>(int level, int arraySlice, Rectangle? rect, ReadOnlySpan<T> data,
             int elementCount, out Rectangle checkedRect) where T : struct
     {
-        if (data == null)
+        if (data == ReadOnlySpan<T>.Empty)
             throw new ArgumentNullException("data");
         if (data.Length < elementCount)
             throw new ArgumentException("The data array is too small.");
@@ -334,7 +334,7 @@ public partial class Texture2D : Texture
 
         var dataLength = (int)stream.Length;
         var streamTemp = new byte[dataLength];
-        stream.Read(streamTemp, 0, dataLength);
+        stream.ReadExactly(streamTemp, 0, dataLength);
 
         var handle = GCHandle.Alloc(streamTemp, GCHandleType.Pinned);
 
@@ -437,7 +437,7 @@ public partial class Texture2D : Texture
     {
         var dataLength = (int)stream.Length;
         var streamTemp = new byte[dataLength];
-        stream.Read(streamTemp, 0, dataLength);
+        stream.ReadExactly(streamTemp, 0, dataLength);
 
         var handle = GCHandle.Alloc(streamTemp, GCHandleType.Pinned);
 

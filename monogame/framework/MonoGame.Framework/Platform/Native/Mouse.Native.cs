@@ -35,7 +35,7 @@ public static partial class Mouse
         PrimaryWindow.MouseState.Y = y;
 
         var window = PrimaryWindow as NativeGameWindow;
-        if (window == null || window.Handle == null)
+        if (window == null)
             return;
 
         MGP.Mouse_WarpPosition(window._handle, x, y);

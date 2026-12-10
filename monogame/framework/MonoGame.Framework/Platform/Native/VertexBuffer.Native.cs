@@ -64,7 +64,7 @@ public partial class VertexBuffer
     /// <summary/>
     protected void SetDataInternal<T>(int destinationStartIndex, Span<T> data, int elementCount, SetDataOptions options) where T : struct
     {
-        if (data == null)
+        if (data == Span<T>.Empty)
             throw new ArgumentNullException("data");
 
         var elementSizeInBytes = ReflectionHelpers.FastSizeOf<T>();

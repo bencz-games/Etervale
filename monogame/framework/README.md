@@ -8,7 +8,7 @@ The client projects (`Client/PristonTale`, `Client/PristonTale.Engine3D`, `Clien
 | Path | Contents |
 |---|---|
 | `MonoGame.Framework/` | MonoGame v3.8.6's `MonoGame.Framework` folder, only the files its `MonoGame.Framework.Native.csproj` compiles (479 with the two ports below): the shared XNA API and `Platform/Native` (the `MGG_*`/`MGP_*` interop to `mgruntime`). The other platforms (DesktopGL, WindowsDX, Android, iOS) are left out. |
-| `MonoGame.Framework/MonoGame.Framework.Native.csproj` | The fork's project file: upstream's settings (netstandard2.1, C# 12, `NATIVE;NETSTANDARD;XNADESIGNPROVIDED;STBSHARP_INTERNAL`, unsafe code, XML documentation), assembly `MonoGame.Framework` 3.8.6, without upstream's packaging and the `IsAotCompatible` flag a netstandard2.1 library cannot carry (NETSDK1210). |
+| `MonoGame.Framework/MonoGame.Framework.Native.csproj` | The fork's project file: net11.0 (the game's, with runtime async) and net8.0 (only the effect compiler's reference, as MGCB is a .NET 8 tool; `../issues/030-net11-framework.md`), `NATIVE;XNADESIGNPROVIDED;STBSHARP_INTERNAL`, unsafe code, XML documentation, assembly `MonoGame.Framework` 3.8.6, without upstream's packaging. |
 | `ThirdParty/StbImageSharp/src`, `ThirdParty/StbImageWriteSharp/src` | The C# ports of stb_image and stb_image_write, compiled into the assembly as upstream does (internal, `STBSHARP_INTERNAL`). |
 | `Directory.Build.props` | Keeps the repository's C# settings out (its analyzers, nullable, implicit usings: upstream code was not written against them) and keeps every warning an error. |
 | `CREDITS.md` | Licences of the code here. |
@@ -25,8 +25,8 @@ MonoGame's licence (MS-PL) is `../LICENSE-MonoGame.txt`.
    `ThirdParty/StbImageSharp` `0ec6394bb7184e0576a3fa2e382a487c7ee82e9b` (https://github.com/StbSharp/StbImageSharp) and
    `ThirdParty/StbImageWriteSharp` `c14f96af618175c73c1cbedbf613c6a0d3c996ee` (https://github.com/StbSharp/StbImageWriteSharp).
    Only their `src/` is used.
-4. Check: built unchanged, the assembly has the size of the NuGet package's `lib/netstandard2.1/MonoGame.Framework.dll`
-   (762 880 bytes), so the compile set is the package's.
+4. Check: built unchanged for upstream's netstandard2.1, the assembly has the size of the NuGet package's
+   `lib/netstandard2.1/MonoGame.Framework.dll` (762 880 bytes), so the compile set is the package's.
 
 Updating MonoGame is a deliberate change (`../README.md`): the same steps on the new tag, the fork's changes reapplied
 (listed below and in `../issues`), and rendered frames compared before and after.
