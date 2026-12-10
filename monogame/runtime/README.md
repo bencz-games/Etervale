@@ -174,6 +174,10 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
 33. **Frames in flight apart from the images** (`framesInFlight`, `../issues/023-frames-in-flight.md`,
     `upstream/23-frames-in-flight.md`): two frames in flight whatever the swapchain's image count (two images, measured
     against three), and MAILBOX with vsync off where IMMEDIATE is missing.
+34. **Constant buffers copied again only after a change** (`MGVK_BindShaderResources`,
+    `../issues/024-constant-buffer-dirty.md`, `upstream/24-constant-buffer-dirty.md`): the source buffer's flag is
+    cleared once it is in the frame's ring, so an unchanged constant buffer no longer takes the descriptor and copy path
+    on every draw.
 
 The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
 full, and a warning when two resources of one shader share a binding.

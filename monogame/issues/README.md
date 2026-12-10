@@ -35,3 +35,4 @@ upstream notes, in `../upstream/`.
 | 021 | [half-single-format](021-half-single-format.md) | runtime |
 | 022 | [texture-create-no-wait](022-texture-create-no-wait.md) | runtime |
 | 023 | [frames-in-flight](023-frames-in-flight.md) | runtime |
+| 024 | [constant-buffer-dirty](024-constant-buffer-dirty.md) | runtime |

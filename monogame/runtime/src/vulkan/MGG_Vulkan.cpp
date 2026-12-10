@@ -4185,13 +4185,14 @@ static void MGVK_BindShaderResources(MGG_GraphicsDevice* device, FrameCounter cu
 
 				*dynamicOffset = offset;
 
-				if ((offset + src->dataSize) < buffer->dataSize)
-					MGVK_BufferCopyAndFlush(device, buffer, offset, src->push, src->dataSize);
-				else
-				{
-					// TODO: Discard or wrap around?
-					assert(0);
-				}
+				// MGVK_EnsureUniformSpace keeps a megabyte free before every draw, more than any shader's constants.
+				assert((offset + src->dataSize) < buffer->dataSize);
+				MGVK_BufferCopyAndFlush(device, buffer, offset, src->push, src->dataSize);
+				// Etervale fork (issues/024): the source is in the frame's ring now, so binding it again marks the stage
+				// dirty only after a new SetData. Upstream cleared only the ring's flag, so a constant buffer updated
+				// once stayed dirty and every later draw with it rebuilt its descriptor key and copied it again. A new
+				// render pass, pipeline or flush marks every stage dirty, so the ring always holds what is bound.
+				src->dirty = false;
 
 				// Must meet the alignment limit for the device.
 				auto alignedSize = MG_AlignUp(src->dataSize, (int)device->minUniformBufferOffsetAlignment);
