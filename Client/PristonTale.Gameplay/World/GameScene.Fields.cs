@@ -145,6 +145,8 @@ public sealed partial class GameScene
             .ToArray();
         var collision = new PristonCollisionWorld(stage);
         ConfigureFieldLighting(field.Lighting);
+        // The textures decode in parallel on the loader's slots first; AddStage would decode them one by one here.
+        _renderer.PrepareStageTexturesAsync(stage, animationModels).GetAwaiter().GetResult();
         var handle = _renderer.AddStage(stage, animationModels);
         return new LoadedField(field, stage, collision, handle);
     }
