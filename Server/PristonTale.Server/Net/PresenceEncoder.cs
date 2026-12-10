@@ -83,6 +83,9 @@ internal sealed partial class PresenceEncoder : IEventHandleWriter
     private int? _field;
     private OwnerState? _owner;
     private readonly InventorySync _inventory = new();
+    // OwnerStatus and OwnerItemStatus as last sent: a change of life, mana or stamina alone goes out as OwnerVitals.
+    private OwnerStatusPacket? _status;
+    private readonly byte[] _itemStatus = new byte[OwnerItemStatusPacket.Size];
     private long _skillsRevision = -1;
     private long _agingRevision = -1;
     private uint _clockTick;
@@ -1032,8 +1035,25 @@ internal sealed partial class PresenceEncoder : IEventHandleWriter
         }
 
         _owner = owner;
-        connection.Send(_scratch.AsSpan(0, ItemWireMapping.Status(owner).Write(_scratch)));
-        connection.Send(_scratch.AsSpan(0, WireMapping.Status(owner).Write(_scratch)));
+        var itemStatus = _scratch.AsSpan(0, ItemWireMapping.Status(owner).Write(_scratch));
+        var status = WireMapping.Status(owner);
+        if (_status is { } sent && itemStatus.SequenceEqual(_itemStatus)
+            && status with { Life = sent.Life, Mana = sent.Mana, Stamina = sent.Stamina } == sent)
+        {
+            if (status != sent)
+            {
+                connection.Send(_scratch.AsSpan(0, new OwnerVitalsPacket(status.Life, status.Mana, status.Stamina).Write(_scratch)));
+            }
+        }
+        else
+        {
+            // The equipment status goes with every full status, which publishes it on the receiver.
+            itemStatus.CopyTo(_itemStatus);
+            connection.Send(itemStatus);
+            connection.Send(_scratch.AsSpan(0, status.Write(_scratch)));
+        }
+
+        _status = status;
         if (owner.InventoryRevision != _inventory.Revision)
         {
             _inventory.Send(owner, connection, _scratch);

@@ -124,6 +124,7 @@ internal sealed class PresenceDecoder : IEventHandleReader
             EtervaleOpcodes.GroundItemsRemoved => new PresenceUpdate(_tick, [], [], [], [], FieldId) { GroundRemoved = GroundItemRemovals.Read(packet) },
             EtervaleOpcodes.FieldWarp => OnFieldWarp(FieldWarpPacket.Read(packet)),
             EtervaleOpcodes.OwnerStatus => OnOwnerStatus(OwnerStatusPacket.Read(packet)),
+            EtervaleOpcodes.OwnerVitals => OnOwnerVitals(OwnerVitalsPacket.Read(packet)),
             EtervaleOpcodes.Inventory => OnInventory(InventoryPartPacket.Read(packet)),
             EtervaleOpcodes.InventoryDelta => OnInventoryDelta(InventoryDeltaPacket.Read(packet)),
             EtervaleOpcodes.Skills => OnSkills(SkillsPacket.Read(packet)),
@@ -658,6 +659,14 @@ internal sealed class PresenceDecoder : IEventHandleReader
     public PresenceUpdate? OnOwnerStatus(OwnerStatusPacket status)
     {
         _status = status;
+        return OwnerUpdate();
+    }
+
+    // The last status with the life, mana and stamina replaced; vitals before any status are a protocol error.
+    public PresenceUpdate? OnOwnerVitals(OwnerVitalsPacket vitals)
+    {
+        _status = (_status ?? throw new InvalidDataException("Owner vitals arrived before the owner status."))
+            with { Life = vitals.Life, Mana = vitals.Mana, Stamina = vitals.Stamina };
         return OwnerUpdate();
     }
 

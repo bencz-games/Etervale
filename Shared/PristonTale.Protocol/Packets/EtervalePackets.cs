@@ -91,6 +91,36 @@ public sealed record OwnerStatusPacket(
     }
 }
 
+// {size, code, uint16 Version, uint16 Flags, int32 Life, Mana, Stamina}: the owner's life, mana and stamina when nothing
+// else of OwnerStatus or OwnerItemStatus changed; the receiver keeps the last OwnerStatus with these three replaced.
+public sealed record OwnerVitalsPacket(int Life, int Mana, int Stamina)
+{
+    public const ushort CurrentVersion = 1;
+    public const int Size = 8 + 4 + 4 * 3;
+
+    public int Write(Span<byte> destination)
+    {
+        var writer = new PacketWriter(destination, EtervaleOpcodes.OwnerVitals);
+        WireHeader.Write(ref writer, CurrentVersion);
+        writer.Int32(Life);
+        writer.Int32(Mana);
+        writer.Int32(Stamina);
+        return writer.Finish();
+    }
+
+    public static OwnerVitalsPacket Read(ReadOnlySpan<byte> packet)
+    {
+        var reader = new PacketReader(packet, Size);
+        if (packet.Length != Size || reader.UInt16() != CurrentVersion)
+        {
+            throw new InvalidDataException("Owner vitals have an invalid size or version.");
+        }
+
+        reader.UInt16();
+        return new OwnerVitalsPacket(reader.Int32(), reader.Int32(), reader.Int32());
+    }
+}
+
 // Link: a bound Union Core's clan member, empty otherwise.
 public readonly record struct InventoryItemEntry(Guid InstanceId, uint Code, int Kind, int Count, int Anchor, int Slot, short Width, short Height, string Name,
     string Link = "")

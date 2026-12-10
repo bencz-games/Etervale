@@ -7,6 +7,7 @@ public static class EtervaleOpcodes
     public const uint Skills = 0x45540101;
     public const uint Inventory = 0x45540102;
     public const uint InventoryDelta = 0x45540103;
+    public const uint OwnerVitals = 0x45540104;
     public const uint InventoryCommand = 0x45540110;
     public const uint InventoryResult = 0x45540111;
     public const uint ProgressionCommand = 0x45540120;

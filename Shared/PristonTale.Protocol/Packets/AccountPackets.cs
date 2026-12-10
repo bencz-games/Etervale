@@ -8,8 +8,8 @@ namespace PristonTale.Protocol.Packets;
 // of any message's layout raises both.
 public static class ProtocolVersion
 {
-    public const uint Current = 28;
-    public const uint Minimum = 28;
+    public const uint Current = 29;
+    public const uint Minimum = 29;
 }
 
 // Account messages: the server greets every connection, the client logs in, manages its characters and keeps the

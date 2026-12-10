@@ -34,7 +34,7 @@ layouts live in [protocol.md](protocol.md).
 | [Net/ClientSession.cs](../Server/PristonTale.Server/Net/ClientSession.cs) | Per-connection state machine: packet dispatch to application services and replies. |
 | `Net/ClientSession.Chat.cs` | The session's `IChatLink`: chat lines, forced warps, close requests and kicks from game masters. |
 | `Net/GameServerControl.cs` | `IServerOperations` for game masters: user limit, blocked logins, the shutdown countdown and host stop. |
-| `Net/PresenceEncoder.cs` | Turns the receiver's `WorldSnapshot` into presence packets (presence entries, events, drops, owner state, the restart offer); the crowd cap, the movement budget and descriptions. |
+| `Net/PresenceEncoder.cs` | Turns the receiver's `WorldSnapshot` into presence packets (presence entries, events, drops, owner state, the restart offer); a change of the owner's life, mana or stamina alone goes out as `OwnerVitals`; the crowd cap, the movement budget and descriptions. |
 | `Net/InventorySync.cs` | The owner's inventory as the connection last received it (128 bits of the SHA-256 of each item's serialized entry and values): a new revision goes out as `InventoryDelta` with the changed items, or whole (`ItemDetails`, `Inventory` parts) the first time and when the change does not fit one frame. |
 | `Net/SharedPresenceWire.cs` | The entity descriptions of one presence frame, encoded once for every receiver into pooled buffers. |
 | `Net/VisibleSet.cs`, `Net/MotionCandidates.cs` | The receiver's visible crowd (nearest 100 players and up to 256 entities in all, plus essentials, keep band) and its most overdue position updates. |
@@ -299,8 +299,10 @@ Per snapshot, in order:
 (each tick's events after its own `PresenceClock`), each `EntityDescription` pushed ahead of the entity's spawn or
 revision change, `PresenceEntries` (one or more, carrying the tick's clock; `PresenceClock` only when the tick has events
 and no entries), `RemoveObjects`, `CombatEvents`, `SkillEvents`, `StatusEffects` (with the running
-statuses of entities the receiver starts seeing), `ItemEffects`, `GroundItems`/`GroundItemsRemoved`, `OwnerStatus` with `Inventory`
-parts and `Skills` when their revisions changed, `SkillCooldowns`, then `QuestJournal` and `QuestNotices` from the
+statuses of entities the receiver starts seeing), `ItemEffects`, `GroundItems`/`GroundItemsRemoved`, the owner when it changed
+(`OwnerItemStatus` and `OwnerStatus`, or `OwnerVitals` alone when only life, mana or stamina changed; then
+`InventoryDelta` or the `ItemDetails` and `Inventory` parts, `AgingProgress` and `Skills` when their revisions changed),
+`SkillCooldowns`, then `QuestJournal` and `QuestNotices` from the
 snapshot's quest update.
 Events go to a receiver when they name an entity it knows (or itself). When the field's tick has more events than
 twice the entities the receiver knows, the encoder collects them from the frame's `EventRoutes` (the tick's events

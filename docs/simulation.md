@@ -33,7 +33,7 @@ progression, regeneration and movement rates. `World/`, `Physics/` and `Skills/`
 | `Characters/DestinationMovement.cs` | Straight-line step toward a destination (client player and NPC walking) |
 | `Characters/HelpPets.cs` | The beginner's helper pet: one of the four helper dragons drawn below level 10 (`PlayerCharacter.MeetHelpPet`), active while shown and below level 10 behind a premium helper pet (`HelpPets.Active`), its chat commands |
 | `Characters/StarterGifts.cs` | The starter gifts of a new character: the class's weapon, armour and off-hand and the crystals, created perfect with the class's specialization, their pace and chat line |
-| `Characters/OwnerState.cs` | `OwnerState.Capture`: the owner-only character snapshot sent to the client |
+| `Characters/OwnerState.cs` | `OwnerState.Capture`: the owner-only character snapshot sent to the client; an unchanged owner returns the previous one, and a change of life, mana or stamina alone copies it with those replaced |
 | `Characters/CharacterHead*.cs`, `CharacterVisuals.cs` | Head/face/hair model path resolution per class and tier; `CharacterVisualSet` |
 | `Items/Item.cs` | `ItemKind`, `ItemStatBlock`, `ItemDefinition`, `ItemInstance` |
 | `Items/ItemTemplate.cs`, `ItemRoll.cs` | Authored value ranges of a kind; the values of one copy (`ItemRoll`, `ItemSpecBonus`) |
