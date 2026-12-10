@@ -178,6 +178,11 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     `../issues/024-constant-buffer-dirty.md`, `upstream/24-constant-buffer-dirty.md`): the source buffer's flag is
     cleared once it is in the frame's ring, so an unchanged constant buffer no longer takes the descriptor and copy path
     on every draw.
+35. **Device robustness** (`../issues/025-device-robustness.md`, `upstream/25-device-robustness.md`): 24-bit depth takes
+    the device's depth-stencil format (D32F S8 where D24 S8 is missing), an out-of-date acquisition recreates the
+    swapchain at the next `BeginFrame` (an off-screen back buffer meanwhile), mapped memory is coherent, the instance
+    asks for up to Vulkan 1.3, the depth clamp, fill mode and BC features are enabled where supported, and the back
+    buffer read waits on and signals its semaphores once.
 
 The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
 full, and a warning when two resources of one shader share a binding.
