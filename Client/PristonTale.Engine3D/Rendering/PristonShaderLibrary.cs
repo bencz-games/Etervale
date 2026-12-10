@@ -179,9 +179,6 @@ internal sealed class PristonShaderLibrary : IDisposable
         return _static.Select(_static.SurfaceTechnique(material.AlphaTest, prepass));
     }
 
-    // The static effect's technique that clears one cascade tile of the shadow atlas.
-    public Effect SelectShadowClear() => _static.Select(_static.ShadowClear);
-
     // Sky dome layers: unlit radiance, the layer's opacity cross-fading two sky profiles.
     public Effect SelectSky(PristonMaterialRuntime material, Texture2D texture, Vector2 uvScrollOffset, float opacity)
     {
@@ -476,7 +473,6 @@ internal sealed class PristonShaderLibrary : IDisposable
             Masked = Technique("Masked");
             Prepass = Technique("Prepass");
             PrepassMasked = Technique("PrepassMasked");
-            ShadowClear = factory == ShaderVertexFactory.Static ? Technique("ShadowClear") : null;
             Caster = Technique("ShadowCaster");
             CasterMasked = Technique("ShadowCasterMasked");
             Sky = factory == ShaderVertexFactory.Static ? Technique("Sky") : null;
@@ -602,7 +598,6 @@ internal sealed class PristonShaderLibrary : IDisposable
         public EffectTechnique Masked { get; }
         public EffectTechnique Prepass { get; }
         public EffectTechnique PrepassMasked { get; }
-        public EffectTechnique ShadowClear { get; }
         public EffectTechnique Sky { get; }
         public EffectTechnique Caster { get; }
         public EffectTechnique CasterMasked { get; }

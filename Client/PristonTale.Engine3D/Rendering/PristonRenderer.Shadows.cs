@@ -52,8 +52,8 @@ public sealed partial class PristonRenderer
         _fullShadowRefresh = false;
     }
 
-    // Renders the cascades of this refresh into their atlas tiles; each tile is cleared by a far-depth triangle over its
-    // viewport, so the others keep their contents.
+    // Renders the cascades of this refresh into their atlas tiles; each tile alone is cleared, so the others keep their
+    // contents.
     private void RenderShadowMap()
     {
         _graphicsDevice.SetRenderTarget(_shadowMap);
@@ -68,7 +68,7 @@ public sealed partial class PristonRenderer
 
             var tile = _cascades.TileRectangle(cascade);
             _graphicsDevice.Viewport = new Viewport(tile.X, tile.Y, tile.Width, tile.Height);
-            _sceneTargets.Triangle.Draw(_shaders.SelectShadowClear(), ShadowClearDepth);
+            _graphicsDevice.Clear(tile, ClearOptions.DepthBuffer, Vector4.One, 1f, 0);
             _graphicsDevice.DepthStencilState = DepthStencilState.Default;
             var viewProjection = _cascades.ViewProjections[cascade];
             _shaders.ApplyShadowFrame(viewProjection, _renderTime);
@@ -109,7 +109,7 @@ public sealed partial class PristonRenderer
             {
                 var tile = _lampShadows.FaceRectangle(row, face);
                 _graphicsDevice.Viewport = new Viewport(tile.X, tile.Y, tile.Width, tile.Height);
-                _sceneTargets.Triangle.Draw(_shaders.SelectShadowClear(), ShadowClearDepth);
+                _graphicsDevice.Clear(tile, ClearOptions.Target | ClearOptions.DepthBuffer, Vector4.One, 1f, 0);
                 _graphicsDevice.DepthStencilState = DepthStencilState.Default;
                 var viewProjection = PristonLampShadows.FaceViewProjection(position, radius, face);
                 _shaders.ApplyShadowFrame(viewProjection, _renderTime, casterLight);

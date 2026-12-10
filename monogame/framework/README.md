@@ -75,3 +75,5 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
   (`StorageKind`, `StorageInfo`), the thread group size and the requirements (`ShaderRequirements`; a ray-query shader
   is refused with `NotSupportedException` until the runtime binds acceleration structures);
   `EffectParameterType.AccelerationStructure`.
+- `GraphicsDevice.Clear(Rectangle, ClearOptions, Vector4, float, int)` (`Graphics/GraphicsDevice.ClearRectangle.cs`,
+  issue 028): clears a rectangle of the bound targets, so a tile of an atlas is cleared without drawing over it.

@@ -7,8 +7,8 @@
 //    and the current view depth; without that target bound the write is discarded;
 //  - Sky (static only): the sky dome layers, display-referred colour with the layer opacity, blended into the 8-bit
 //    sky target with their original blend modes (Passes/SkyComposite.fx brings the result into the scene);
-//  - ShadowCaster / ShadowCasterMasked: the sun's cascades, the light's projected z into the R32F atlas;
-//  - ShadowClear (static only): clears one cascade's tile of the atlas;
+//  - ShadowCaster / ShadowCasterMasked: the sun's cascades (their depth atlas) and the lamps' cube faces (the distance
+//    to the lamp over its radius into their R32F atlas);
 //  - Outline / OutlineMasked (skinned only): the hover outline, the actor redrawn flat in one colour, shifted on screen
 //    and pushed back in depth so only a rim shows around the lit actor (PristonRenderer.DrawOutlines).
 #include "../Core/Common.hlsli"
@@ -548,23 +548,6 @@ float4 PS_OutlineMasked(VSOut i) : SV_Target0
 }
 #endif
 
-// Clears a cascade's tile of the shadow atlas: far depth and the far value, drawn over the tile's viewport with the
-// full-screen triangle (Post/PristonFullscreenTriangle), so the other cascades keep their contents.
-struct ClearIn
-{
-    float4 Position : POSITION0;
-};
-
-float4 VS_ShadowClear(ClearIn i) : SV_Position
-{
-    return float4(i.Position.xy, 1.0, 1.0);
-}
-
-float4 PS_ShadowClear() : SV_Target0
-{
-    return 1.0;
-}
-
 technique Opaque { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Opaque(); } }
 technique Masked { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Masked(); } }
 technique Prepass { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Prepass(); } }
@@ -574,7 +557,6 @@ technique Outline { pass P0 { VertexShader = compile vs_6_0 VS_Outline(); PixelS
 technique OutlineMasked { pass P0 { VertexShader = compile vs_6_0 VS_Outline(); PixelShader = compile ps_6_0 PS_OutlineMasked(); } }
 #endif
 #ifndef SKINNED
-technique ShadowClear { pass P0 { VertexShader = compile vs_6_0 VS_ShadowClear(); PixelShader = compile ps_6_0 PS_ShadowClear(); } }
 technique Sky { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Sky(); } }
 #endif
 technique ShadowCaster { pass P0 { VertexShader = compile vs_6_0 VS_Caster(); PixelShader = compile ps_6_0 PS_Caster(); } }

@@ -9,6 +9,11 @@ using Microsoft.Xna.Framework.Graphics;
 //  3. Bound again in a later pass without a clear: a triangle at 0.5 tested against the kept depth changes only the
 //     left half (the surface keeps its content between passes, and its depth is tested).
 //  4. A clear that names the target and the depth buffer sets every texel to the clear depth (no colour to clear).
+//  5. Rectangle clears (issue 028) over a surface at 0.25, with a one-column viewport: columns 2-4 to 0.5, a rectangle
+//     reaching past the surface clipped to columns 6-7 at 1.0, one wholly outside it changing nothing.
+//  6. Rectangle clears of a Single colour target with a 24-bit depth buffer, drawn at colour 0.25 and depth 0.5:
+//     columns 2-4 cleared to colour 1 and depth 1, columns 6-7 to depth 1 only; a draw at colour 0.75 and depth 0.75
+//     over the right half then passes the depth test only where the depth was cleared.
 // Exit code: the number of failed checks (0 = pass).
 using var game = new DepthSurfaceRepro.ReproGame();
 game.Run();
@@ -23,6 +28,7 @@ namespace DepthSurfaceRepro
         private VertexBuffer? _triangle;
         private RenderTarget2D? _surface;
         private RenderTarget2D? _readback;
+        private RenderTarget2D? _atlas;
 
         public int Failures { get; private set; }
 
@@ -45,15 +51,17 @@ namespace DepthSurfaceRepro
             _surface = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Depth32Float, DepthFormat.None, 0,
                 RenderTargetUsage.PreserveContents);
             _readback = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Vector4, DepthFormat.None);
+            _atlas = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Single, DepthFormat.Depth24, 0,
+                RenderTargetUsage.PreserveContents);
         }
 
-        private void DrawDepth(float depth, bool clipLeft)
+        private void DrawDepth(float depth, bool clipLeft, string technique = "Depth", float colour = 0)
         {
             GraphicsDevice.BlendState = BlendState.Opaque;
             GraphicsDevice.DepthStencilState = DepthStencilState.Default;
             GraphicsDevice.RasterizerState = RasterizerState.CullNone;
-            _effect!.Parameters["Params"].SetValue(new Vector4(depth, clipLeft ? 1 : 0, 0, 0));
-            Draw("Depth");
+            _effect!.Parameters["Params"].SetValue(new Vector4(depth, clipLeft ? 1 : 0, colour, 0));
+            Draw(technique);
         }
 
         private void Draw(string technique)
@@ -64,14 +72,14 @@ namespace DepthSurfaceRepro
             GraphicsDevice.DrawPrimitives(PrimitiveType.TriangleList, 0, 1);
         }
 
-        private void Check(string name, string technique, Func<int, float> expectedAtColumn)
+        private void Check(string name, string technique, Func<int, float> expectedAtColumn, RenderTarget2D? source = null)
         {
             GraphicsDevice.SetRenderTarget(_readback);
             GraphicsDevice.Clear(new Color(0, 0, 0, 0));
             GraphicsDevice.BlendState = BlendState.Opaque;
             GraphicsDevice.DepthStencilState = DepthStencilState.None;
             GraphicsDevice.RasterizerState = RasterizerState.CullNone;
-            _effect!.Parameters["Surface"].SetValue(_surface);
+            _effect!.Parameters["Surface"].SetValue(source ?? _surface);
             _effect.Parameters["Params"].SetValue(Vector4.Zero);
             Draw(technique);
             GraphicsDevice.SetRenderTarget(null);
@@ -109,6 +117,22 @@ namespace DepthSurfaceRepro
             GraphicsDevice.SetRenderTarget(_surface);
             GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Transparent, 1f, 0);
             Check("clear of target and depth", "Load", _ => 1f);
+
+            GraphicsDevice.SetRenderTarget(_surface);
+            DrawDepth(0.25f, clipLeft: false);
+            GraphicsDevice.Viewport = new Viewport(0, 0, 1, Height);
+            GraphicsDevice.Clear(new Rectangle(2, 0, 3, Height), ClearOptions.DepthBuffer, Vector4.Zero, 0.5f, 0);
+            GraphicsDevice.Clear(new Rectangle(6, -3, 9, 9), ClearOptions.Target | ClearOptions.DepthBuffer, Vector4.Zero, 1f, 0);
+            GraphicsDevice.Clear(new Rectangle(Width, 0, 4, Height), ClearOptions.DepthBuffer, Vector4.Zero, 0f, 0);
+            Check("rectangle clears clipped to the surface, viewport ignored", "Load", x => x is >= 2 and <= 4 ? 0.5f : x >= 6 ? 1f : 0.25f);
+
+            GraphicsDevice.SetRenderTarget(_atlas);
+            GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Transparent, 1f, 0);
+            DrawDepth(0.5f, clipLeft: false, "Colour", 0.25f);
+            GraphicsDevice.Clear(new Rectangle(2, 0, 3, Height), ClearOptions.Target | ClearOptions.DepthBuffer, Vector4.One, 1f, 0);
+            GraphicsDevice.Clear(new Rectangle(6, 0, 2, Height), ClearOptions.DepthBuffer, Vector4.One, 1f, 0);
+            DrawDepth(0.75f, clipLeft: true, "Colour", 0.75f);
+            Check("rectangle clears of colour and 24-bit depth", "Load", x => x switch { 2 or 3 => 1f, 4 or 6 or 7 => 0.75f, _ => 0.25f }, _atlas);
 
             Console.WriteLine($"{Failures} failed checks");
             Exit();

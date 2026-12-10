@@ -20,7 +20,7 @@ internal static unsafe partial class MGG
     /// MGG_Vulkan.cpp). Both change together, with every change of an exported function or of a behaviour the framework
     /// relies on.
     /// </summary>
-    internal const int EtervaleRuntimeVersion = 9;
+    internal const int EtervaleRuntimeVersion = 10;
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_Etervale_RuntimeVersion", ExactSpelling = true)]
     private static extern int Etervale_RuntimeVersion();
@@ -142,6 +142,13 @@ internal static unsafe partial class MGG
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetPipelineStatistics", ExactSpelling = true)]
     public static extern int GraphicsDevice_GetPipelineStatistics(MGG_GraphicsDevice* device, int compute, byte* buffer, int capacity);
+
+    #endregion
+
+    #region Rectangle clear (issue 028)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_ClearRectangle", ExactSpelling = true)]
+    public static extern void GraphicsDevice_ClearRectangle(MGG_GraphicsDevice* device, ClearOptions options, ref Microsoft.Xna.Framework.Vector4 color, float depth, int stencil, int x, int y, int width, int height);
 
     #endregion
 }

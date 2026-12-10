@@ -39,3 +39,4 @@ upstream notes, in `../upstream/`.
 | 025 | [device-robustness](025-device-robustness.md) | runtime |
 | 026 | [uniform-rings](026-uniform-rings.md) | runtime |
 | 027 | [device-caps](027-device-caps.md) | runtime |
+| 028 | [rectangle-clear](028-rectangle-clear.md) | runtime, framework |

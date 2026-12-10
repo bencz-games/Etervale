@@ -2738,7 +2738,8 @@ mgint MGG_GraphicsDevice_BeginFrame(MGG_GraphicsDevice* device)
 	return device->frameIndex;
 }
 
-void MGG_GraphicsDevice_Clear(MGG_GraphicsDevice* device, MGClearOptions options, Vector4& color, mgfloat depth, mgint stencil)
+// Etervale fork (issue 028): clears `area` (x, y, width, height) of the bound targets, or all of them when it is null.
+static void MGVK_Clear(MGG_GraphicsDevice* device, MGClearOptions options, Vector4& color, mgfloat depth, mgint stencil, const mgint* area)
 {
 	assert(device != nullptr);
 
@@ -2805,17 +2806,43 @@ void MGG_GraphicsDevice_Clear(MGG_GraphicsDevice* device, MGClearOptions options
 	if (num_attachments == 0)
 		return;
 
-	VkClearRect rect;
-	rect.rect.offset.x = 0;
-	rect.rect.offset.y = 0;
-	rect.baseArrayLayer = 0;
-	rect.layerCount = 1;
+	VkClearRect clearRect;
+	clearRect.baseArrayLayer = 0;
+	clearRect.layerCount = 1;
+	clearRect.rect.offset.x = 0;
+	clearRect.rect.offset.y = 0;
+	clearRect.rect.extent.width = targets->width;
+	clearRect.rect.extent.height = targets->height;
+	if (area != nullptr)
+	{
+		const int64_t left = std::max<int64_t>(area[0], 0);
+		const int64_t top = std::max<int64_t>(area[1], 0);
+		const int64_t right = std::min<int64_t>((int64_t)area[0] + area[2], targets->width);
+		const int64_t bottom = std::min<int64_t>((int64_t)area[1] + area[3], targets->height);
+		if (right <= left || bottom <= top)
+			return;
 
-	// Clear always clears the entire target.
-	rect.rect.extent.width = targets->width;
-	rect.rect.extent.height = targets->height;
+		clearRect.rect.offset.x = (int32_t)left;
+		clearRect.rect.offset.y = (int32_t)top;
+		clearRect.rect.extent.width = (uint32_t)(right - left);
+		clearRect.rect.extent.height = (uint32_t)(bottom - top);
+	}
 
-	vkCmdClearAttachments(frame.commandBuffer, num_attachments, attachments, 1, &rect);
+	vkCmdClearAttachments(frame.commandBuffer, num_attachments, attachments, 1, &clearRect);
+}
+
+void MGG_GraphicsDevice_Clear(MGG_GraphicsDevice* device, MGClearOptions options, Vector4& color, mgfloat depth, mgint stencil)
+{
+	MGVK_Clear(device, options, color, depth, stencil, nullptr);
+}
+
+// Etervale fork (issue 028): clears only a rectangle of the bound targets (vkCmdClearAttachments), so a tile of an atlas
+// is cleared without drawing over it. The rectangle is clipped to the targets; nothing is recorded when nothing of it
+// is left.
+MG_EXPORT void MGG_GraphicsDevice_ClearRectangle(MGG_GraphicsDevice* device, MGClearOptions options, Vector4& color, mgfloat depth, mgint stencil, mgint x, mgint y, mgint width, mgint height)
+{
+	const mgint area[4] = { x, y, width, height };
+	MGVK_Clear(device, options, color, depth, stencil, area);
 }
 
 static void MGVK_DestroyTargetSets(MGG_GraphicsDevice* device, std::function<bool(const MGVK_TargetSetCache*)> compare)
@@ -7379,7 +7406,7 @@ MG_EXPORT void MGG_GraphicsDevice_GetNativeHandles(const MGG_GraphicsDevice* dev
 // a stale build of the fork) would fail later at the first missing export, or worse, call an export whose arguments
 // changed. Bumped with every change of an exported function or of a behaviour the framework relies on, such as a
 // surface format's layout (monogame/issues/002-runtime-version.md).
-#define MGVK_ETERVALE_RUNTIME_VERSION 9
+#define MGVK_ETERVALE_RUNTIME_VERSION 10
 
 MG_EXPORT mgint MGG_Etervale_RuntimeVersion()
 {

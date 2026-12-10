@@ -123,14 +123,6 @@ public sealed partial class PristonRenderer : IDisposable
     private bool _volumetricLight = true;
     private bool _imageBasedLighting = true;
     private int _lampShadowRedraw;
-    // Clearing a cascade tile writes far depth whatever the tile held.
-    private static readonly DepthStencilState ShadowClearDepth = new()
-    {
-        Name = "PristonShadowClear",
-        DepthBufferEnable = true,
-        DepthBufferWriteEnable = true,
-        DepthBufferFunction = CompareFunction.Always
-    };
     // The depth pre-pass writes depth, linear depth, normals and motion, never the scene colour.
     private static readonly BlendState PrepassBlend = CreatePrepassBlend();
     private Vector3 _sunShadowFocus;
