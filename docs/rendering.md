@@ -340,7 +340,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 - Cirrus: a few patches of fine fibres combed along the wind at 8 km, most of the sky left clear, under a clear sky
   and fading as the clouds gather.
 - Volumetric clouds (`cloudQuality`; after Schneider's Nubis): a cumulus layer from 1.5 to 4 km in a 64^3 half-float
-  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail) under a broad coverage pattern (one
+  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail; generated once on the thread pool from
+  the client's start and shared by every renderer, `Shared`) under a broad coverage pattern (one
   slice of the volume's shape channel, baked into a 64^2 `HalfSingle` texture so a step reads it with one 2D fetch;
   where the height profile cannot reach the coverage's threshold the step skips the shape noise, since the density is
   zero there); the coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes

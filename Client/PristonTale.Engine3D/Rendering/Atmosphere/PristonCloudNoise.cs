@@ -12,6 +12,21 @@ public static class PristonCloudNoise
     // The volume's v coordinate (its y texels) the clouds' coverage pattern reads (Atmosphere.fx CoverageAt).
     public const float CoverageSlice = 0.37f;
 
+    // The volume and its coverage at Size, generated once for every renderer (they all draw the same noise) on the thread
+    // pool, from the first Prepare or Shared: a renderer built when a screen opens no longer generates them on the game
+    // thread (about 150 ms each).
+    private static readonly Lazy<Task<(HalfVector4[] Volume, HalfSingle[] Coverage)>> SharedNoise = new(() => Task.Run(() =>
+    {
+        var volume = Generate();
+        return (volume, Coverage(volume));
+    }));
+
+    // Starts the shared noise's generation, so it is ready by the time the first renderer needs it.
+    public static void Prepare() => _ = SharedNoise.Value;
+
+    // The shared noise, waiting for its generation if it is still running.
+    public static (HalfVector4[] Volume, HalfSingle[] Coverage) Shared => SharedNoise.Value.GetAwaiter().GetResult();
+
     public static HalfVector4[] Generate(int size = Size)
     {
         var values = new float[size * size * size * 4];

@@ -59,6 +59,7 @@ public sealed class GameClient : IDisposable
 
     public void LoadContent()
     {
+        PristonTale.Engine3D.Rendering.Atmosphere.PristonCloudNoise.Prepare();
         _spriteBatch = new SpriteBatch(_graphicsDevice);
         var font = _content.Load<SpriteFont>("Fonts/UI");
         _font = font;
