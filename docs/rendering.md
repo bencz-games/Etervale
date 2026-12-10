@@ -440,7 +440,12 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   character lit from behind). With `shadowUpdateRate` 0 every frame refits the cascades it redraws every frame
   (`EveryFrameMask`), so their casters are also culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
   band, widened by 24 texels of filter reach, and the farthest receiver from the light); a map kept for later frames
-  keeps its whole light box, which covers a camera that has turned since. Characters and monsters receive the sun's shadow 40 units further along the light
+  keeps its whole light box, which covers a camera that has turned since. Every cascade past the first also skips the
+  casters whose shadow cannot reach a receiver that reads it (`ReachesReceivers`): a receiver reads cascade k only at a
+  view depth of at least its near (the previous slice's blend band), so at least that far from the eye, whatever way the
+  camera turns; a caster whose box swept along the light to the lowest stage, widened by the filter's reach, lies wholly
+  nearer than that (less `EyeTravel`, 100 units) shadows none of them. A kept cascade is refitted once the eye has moved
+  farther than `EyeTravel` from where it was fitted. Characters and monsters receive the sun's shadow 40 units further along the light
   (`ActorShadowBias`), so their own thin low-polygon bodies do not shade themselves in flickering triangles while
   buildings and trees still shade them. Over a cascade's blend band both cascades are sampled and blended, never one
   picked per pixel by noise. The filter is a continuous tent (`ShadowTent`): every texel it reaches is weighted by its

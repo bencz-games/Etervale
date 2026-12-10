@@ -24,11 +24,17 @@ internal sealed class PristonShadowCascades
     private readonly float[] _splits = new float[MaxCascades];
     private readonly FocusSnap[] _snaps = new FocusSnap[MaxCascades];
     private readonly ReceiverFootprint[] _footprints = new ReceiverFootprint[MaxCascades];
+    private readonly Vector3[] _fittedEyes = new Vector3[MaxCascades];
+    private readonly float[] _receiverNears = new float[MaxCascades];
+    private readonly bool[] _fitted = new bool[MaxCascades];
     // The share of a slice, at its far end, that also reads the next cascade (Shading.hlsli CascadeBlendBand).
     private const float BlendBand = 0.12f;
     // Texels a receiver's sample reaches around its point: the PCSS disk (9) and the tent clamp (6.5), the normal offset
     // (2.4) and a margin (Shading.hlsli).
     private const float FilterReachTexels = 24f;
+    // How far the eye may move from where a cascade was fitted before it is refitted (EyeMoved): within it, a receiver
+    // that reads the cascade stays at least its near depth less this from the fitted eye (ReachesReceivers).
+    public const float EyeTravel = 100f;
 
     // Where a cascade's receivers lie for its light: its view (the light's LookAt), the light-space rectangle their samples
     // reach and the farthest receiver from the light. A caster outside the rectangle, or entirely beyond that depth,
@@ -105,6 +111,7 @@ internal sealed class PristonShadowCascades
 
         _refreshCount = 0;
         Array.Clear(_snaps);
+        Array.Clear(_fitted);
     }
 
     // Practical split scheme (Zhang et al. 2006): lambda * logarithmic + (1 - lambda) * uniform.
@@ -210,6 +217,9 @@ internal sealed class PristonShadowCascades
         _viewProjections[cascade] = view * projection;
         _texelWorldSizes[cascade] = 2f * radius / TileSize;
         _depthRanges[cascade] = depthRange;
+        _fittedEyes[cascade] = eye;
+        _receiverNears[cascade] = ReceiverNear(cascade);
+        _fitted[cascade] = true;
         _footprints[cascade] = Footprint(cascade, view, eye, forward, inverseView, tanX, tanY);
     }
 
@@ -219,8 +229,7 @@ internal sealed class PristonShadowCascades
     {
         var right = Vector3.Normalize(new Vector3(inverseView.M11, inverseView.M12, inverseView.M13));
         var upward = Vector3.Normalize(new Vector3(inverseView.M21, inverseView.M22, inverseView.M23));
-        var start = cascade == 0 ? 0f : _splits[cascade - 1];
-        var near = cascade == 0 ? 0f : start - (start - (cascade == 1 ? 0f : _splits[cascade - 2])) * BlendBand;
+        var near = ReceiverNear(cascade);
         var far = _splits[cascade];
         var min = new Vector2(float.MaxValue);
         var max = new Vector2(float.MinValue);
@@ -240,6 +249,50 @@ internal sealed class PristonShadowCascades
 
         var reach = _texelWorldSizes[cascade] * FilterReachTexels;
         return new ReceiverFootprint(lightView, min - new Vector2(reach), max + new Vector2(reach), farthest + reach);
+    }
+
+    // The least view depth that reads the cascade: its slice's start, less the previous slice's blend band (Shading.hlsli
+    // SunShadow; the volumetric march reads a cascade only from its split on).
+    private float ReceiverNear(int cascade)
+    {
+        if (cascade == 0)
+        {
+            return 0f;
+        }
+
+        var start = _splits[cascade - 1];
+        return start - (start - (cascade == 1 ? 0f : _splits[cascade - 2])) * BlendBand;
+    }
+
+    // Whether the eye has moved more than EyeTravel from where the cascade was last fitted.
+    public bool EyeMoved(int cascade, Vector3 eye) => _fitted[cascade] && Vector3.DistanceSquared(eye, _fittedEyes[cascade]) > EyeTravel * EyeTravel;
+
+    // Whether a caster can shadow a receiver that reads the cascade, whatever way the camera turns until its next refit.
+    // A receiver reads it only at a view depth of its near or more, so (view depth never exceeding the distance to the eye,
+    // and the eye staying within EyeTravel of where it was fitted) at least near - EyeTravel from the fitted eye. The
+    // caster's shadow lies in its box swept along the light (travel, a unit vector) down to the lowest receiver, widened by
+    // the filter's reach: when every point of that lies nearer the fitted eye, the cascade's receivers never see it.
+    public bool ReachesReceivers(int cascade, BoundingBox caster, Vector3 travel, float lowestReceiver)
+    {
+        var near = _receiverNears[cascade] - EyeTravel;
+        if (cascade == 0 || !_fitted[cascade] || near <= 0f || travel.Y > -0.05f)
+        {
+            return true;
+        }
+
+        var reach = _texelWorldSizes[cascade] * FilterReachTexels;
+        var sweep = travel * MathF.Max((caster.Max.Y - lowestReceiver) / -travel.Y, 0f);
+        var eye = _fittedEyes[cascade];
+        var farthest = MathF.Max(FarthestCorner(caster, eye), FarthestCorner(new BoundingBox(caster.Min + sweep, caster.Max + sweep), eye));
+        return farthest + reach >= near;
+    }
+
+    private static float FarthestCorner(BoundingBox box, Vector3 point)
+    {
+        var x = MathF.Max(MathF.Abs(box.Min.X - point.X), MathF.Abs(box.Max.X - point.X));
+        var y = MathF.Max(MathF.Abs(box.Min.Y - point.Y), MathF.Abs(box.Max.Y - point.Y));
+        var z = MathF.Max(MathF.Abs(box.Min.Z - point.Z), MathF.Abs(box.Max.Z - point.Z));
+        return MathF.Sqrt(x * x + y * y + z * z);
     }
 
     // The cascade's centre: the focus moved back by the sub-texel part of how far the focus has travelled across the

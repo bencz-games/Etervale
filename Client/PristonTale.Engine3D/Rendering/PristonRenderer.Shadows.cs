@@ -34,6 +34,9 @@ public sealed partial class PristonRenderer
     // The moonlight is dim and diffuse enough that the plain filter serves it; the soft shadows are the sun's.
     private ShadowFilterMode ShadowFilterOfHour() => SunLights ? _shadowFilter : ShadowFilterMode.Pcf;
 
+    // Below the lowest stage or batch, how far a receiver may still lie (a slope's foot beyond the bounds' sampling).
+    private const float LowestReceiverMargin = 200f;
+
     // Refits the cascades this refresh updates; a new light direction or a teleport refits them all.
     private void FitCascades(PristonCamera camera, Vector3 lightDirection)
     {
@@ -42,6 +45,13 @@ public sealed partial class PristonRenderer
         _cascadeMask = _cascades.UpdateMask(full);
         for (var cascade = 0; cascade < _cascades.Count; cascade++)
         {
+            // A kept cascade's casters were culled for the eye it was fitted at (ReachesReceivers): refit it once the eye
+            // has moved farther than that allows.
+            if (_cascades.EyeMoved(cascade, camera.Position))
+            {
+                _cascadeMask |= 1 << cascade;
+            }
+
             if ((_cascadeMask & (1 << cascade)) != 0)
             {
                 _cascades.Fit(cascade, camera.View, camera.Projection, direction);
@@ -59,6 +69,9 @@ public sealed partial class PristonRenderer
         _graphicsDevice.SetRenderTarget(_shadowMap);
         _graphicsDevice.BlendState = BlendState.Opaque;
         _graphicsDevice.SamplerStates[0] = SamplerState.LinearWrap;
+        // The lowest a receiver can lie, with a margin: the stages' floor or the lowest batch (NaN without a stage: no
+        // caster is culled by distance).
+        var lowestReceiver = _stages.Count == 0 ? float.NaN : MathF.Min(StageBounds.Min.Y, Bounds.Min.Y) - LowestReceiverMargin;
         for (var cascade = 0; cascade < _cascades.Count; cascade++)
         {
             if ((_cascadeMask & (1 << cascade)) == 0)
@@ -78,7 +91,8 @@ public sealed partial class PristonRenderer
             var footprint = _sliceCulling && (_cascades.EveryFrameMask & (1 << cascade)) != 0
                 ? _cascades.Footprints[cascade]
                 : (PristonShadowCascades.ReceiverFootprint?)null;
-            DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection, footprint: footprint);
+            DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection, footprint: footprint,
+                cascade: float.IsNaN(lowestReceiver) ? -1 : cascade, lowestReceiver: lowestReceiver);
         }
 
         _graphicsDevice.SetRenderTarget(null);
@@ -165,7 +179,9 @@ public sealed partial class PristonRenderer
         IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items,
         Matrix lightViewProjection,
         bool skinnedOnly = false,
-        PristonShadowCascades.ReceiverFootprint? footprint = null)
+        PristonShadowCascades.ReceiverFootprint? footprint = null,
+        int cascade = -1,
+        float lowestReceiver = 0f)
     {
         _shadowCasterFrustum.Matrix = lightViewProjection;
         // Thin/single-sided casters need both faces in every shadow draw. This state is invariant for
@@ -175,7 +191,8 @@ public sealed partial class PristonRenderer
         {
             var batch = items[i].Batch;
             if ((skinnedOnly && !batch.IsSkinned) || !_shadowCasterFrustum.Intersects(batch.Bounds)
-                || (footprint is { } receivers && !receivers.Shadows(batch.Bounds)))
+                || (footprint is { } receivers && !receivers.Shadows(batch.Bounds))
+                || (cascade > 0 && !_cascades.ReachesReceivers(cascade, batch.Bounds, _shadowLightDirection, lowestReceiver)))
             {
                 continue;
             }
