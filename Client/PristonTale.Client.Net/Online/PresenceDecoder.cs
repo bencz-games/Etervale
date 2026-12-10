@@ -125,6 +125,7 @@ internal sealed class PresenceDecoder : IEventHandleReader
             EtervaleOpcodes.FieldWarp => OnFieldWarp(FieldWarpPacket.Read(packet)),
             EtervaleOpcodes.OwnerStatus => OnOwnerStatus(OwnerStatusPacket.Read(packet)),
             EtervaleOpcodes.Inventory => OnInventory(InventoryPartPacket.Read(packet)),
+            EtervaleOpcodes.InventoryDelta => OnInventoryDelta(InventoryDeltaPacket.Read(packet)),
             EtervaleOpcodes.Skills => OnSkills(SkillsPacket.Read(packet)),
             EtervaleOpcodes.PresenceClock => OnPresenceClock(PresenceClockPacket.Read(packet)),
             EtervaleOpcodes.SkillEvents => OnSkillEvents(SkillEventList.Read(packet, this)),
@@ -694,6 +695,43 @@ internal sealed class PresenceDecoder : IEventHandleReader
 
         _items = _ownerItems.Attach(part.Revision, _inventoryParts.OrderBy(pair => pair.Key).SelectMany(pair => pair.Value).Select(Item).ToArray());
         _inventoryRevision = part.Revision;
+        _inventoryParts.Clear();
+        return OwnerUpdate();
+    }
+
+    // The inventory at the delta's revision from the one held: the items in its order, each the changed entry the delta
+    // carries or the one held, their values from the details the delta updated.
+    public PresenceUpdate? OnInventoryDelta(InventoryDeltaPacket delta)
+    {
+        if (delta.BaseRevision != _inventoryRevision)
+        {
+            throw new InvalidDataException("Inventory delta does not follow the inventory held.");
+        }
+
+        var held = new Dictionary<Guid, OwnedItemView>(_items.Count);
+        foreach (var item in _items)
+        {
+            held[item.InstanceId] = item;
+        }
+
+        var changed = new Dictionary<Guid, InventoryItemEntry>(delta.Changed.Count);
+        foreach (var (item, _) in delta.Changed)
+        {
+            changed[item.InstanceId] = item;
+        }
+
+        var items = new OwnedItemView[delta.Order.Count];
+        for (var index = 0; index < items.Length; index++)
+        {
+            var id = delta.Order[index];
+            items[index] = changed.TryGetValue(id, out var entry) ? Item(entry)
+                : held.TryGetValue(id, out var kept) ? kept
+                : throw new InvalidDataException("Inventory delta keeps an item the inventory does not hold.");
+        }
+
+        _ownerItems.OnDelta(delta);
+        _items = _ownerItems.Attach(delta.Revision, items);
+        _inventoryRevision = delta.Revision;
         _inventoryParts.Clear();
         return OwnerUpdate();
     }

@@ -236,7 +236,9 @@ server).
 - Owner state: `OwnerStatus`, multi-part `Inventory` and `Skills` are combined into one `OwnerState` only when the
   status revisions match the received inventory and skills revisions. `OwnerItemDecoder` keeps the `ItemDetails` parts
   of a revision (attached to the items as `OwnedItemView.Details`) and the latest `OwnerItemStatus` (weight, critical,
-  block, range, regeneration, resistances), folded into each published owner state.
+  block, range, regeneration, resistances), folded into each published owner state. An `InventoryDelta` builds the
+  next revision from the one held: the items in its order, the changed ones from the delta (entries and details), the
+  others kept.
 - Also decoded: `RemoveObjects`, `CombatEvents`, ground items (`GroundItems`/`GroundItemsRemoved`), `FieldWarp`, `PresenceClock` (sets the
   server time stamped on later updates), skill events, status effects, cooldowns and cast results
   ([skills.md](skills.md)).

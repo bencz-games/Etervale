@@ -82,7 +82,7 @@ internal sealed partial class PresenceEncoder : IEventHandleWriter
     private readonly byte[] _group = new byte[FrameCodec.MaxFrameSize];
     private int? _field;
     private OwnerState? _owner;
-    private long _inventoryRevision = -1;
+    private readonly InventorySync _inventory = new();
     private long _skillsRevision = -1;
     private long _agingRevision = -1;
     private uint _clockTick;
@@ -1034,16 +1034,9 @@ internal sealed partial class PresenceEncoder : IEventHandleWriter
         _owner = owner;
         connection.Send(_scratch.AsSpan(0, ItemWireMapping.Status(owner).Write(_scratch)));
         connection.Send(_scratch.AsSpan(0, WireMapping.Status(owner).Write(_scratch)));
-        if (owner.InventoryRevision != _inventoryRevision)
+        if (owner.InventoryRevision != _inventory.Revision)
         {
-            _inventoryRevision = owner.InventoryRevision;
-            ItemWireMapping.SendDetails(owner, connection, _scratch);
-            var parts = ItemWireMapping.Parts(owner.Items.Select(WireMapping.Item).ToArray(), InventoryPartPacket.MaxItemsPerPart);
-            for (var part = 0; part < parts.Length; part++)
-            {
-                var packet = new InventoryPartPacket(owner.InventoryRevision, part, parts.Length, parts[part]);
-                connection.Send(_scratch.AsSpan(0, packet.Write(_scratch)));
-            }
+            _inventory.Send(owner, connection, _scratch);
         }
 
         if (owner.AgingRevision != _agingRevision)

@@ -98,6 +98,24 @@ public readonly record struct InventoryItemEntry(Guid InstanceId, uint Code, int
     public const int MaxNameBytes = 64;
     public const int MaxLinkBytes = Contracts.Characters.CharacterNames.MaxLength * 3;
     public const int MaxSize = 16 + 4 * 5 + 2 * 2 + 2 + MaxNameBytes + 2 + MaxLinkBytes;
+
+    public void Write(ref PacketWriter writer)
+    {
+        writer.Guid(InstanceId);
+        writer.UInt32(Code);
+        writer.Int32(Kind);
+        writer.Int32(Count);
+        writer.Int32(Anchor);
+        writer.Int32(Slot);
+        writer.Int16(Width);
+        writer.Int16(Height);
+        Utf8Text.Write(ref writer, Name, MaxNameBytes);
+        Utf8Text.Write(ref writer, Link, MaxLinkBytes);
+    }
+
+    public static InventoryItemEntry Read(ref PacketReader reader) =>
+        new(reader.Guid(), reader.UInt32(), reader.Int32(), reader.Int32(), reader.Int32(), reader.Int32(), reader.Int16(), reader.Int16(),
+            Utf8Text.Read(ref reader, MaxNameBytes, "Inventory item"), Utf8Text.Read(ref reader, MaxLinkBytes, "Inventory item"));
 }
 
 // {size, code, Revision, Part, Parts, Count, entries {Guid, uint32 Code, int32 Kind, Count, Anchor, Slot, int16 Width,
@@ -116,16 +134,7 @@ public sealed record InventoryPartPacket(long Revision, int Part, int Parts, IRe
         writer.Int32(Items.Count);
         foreach (var item in Items)
         {
-            writer.Guid(item.InstanceId);
-            writer.UInt32(item.Code);
-            writer.Int32(item.Kind);
-            writer.Int32(item.Count);
-            writer.Int32(item.Anchor);
-            writer.Int32(item.Slot);
-            writer.Int16(item.Width);
-            writer.Int16(item.Height);
-            Utf8Text.Write(ref writer, item.Name, InventoryItemEntry.MaxNameBytes);
-            Utf8Text.Write(ref writer, item.Link, InventoryItemEntry.MaxLinkBytes);
+            item.Write(ref writer);
         }
 
         return writer.Finish();
@@ -146,9 +155,7 @@ public sealed record InventoryPartPacket(long Revision, int Part, int Parts, IRe
         var items = new InventoryItemEntry[count];
         for (var index = 0; index < count; index++)
         {
-            items[index] = new InventoryItemEntry(reader.Guid(), reader.UInt32(), reader.Int32(), reader.Int32(), reader.Int32(), reader.Int32(),
-                reader.Int16(), reader.Int16(), Utf8Text.Read(ref reader, InventoryItemEntry.MaxNameBytes, "Inventory item"),
-                Utf8Text.Read(ref reader, InventoryItemEntry.MaxLinkBytes, "Inventory item"));
+            items[index] = InventoryItemEntry.Read(ref reader);
         }
 
         if (reader.Remaining != 0)

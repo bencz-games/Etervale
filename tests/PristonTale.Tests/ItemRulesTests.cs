@@ -38,6 +38,7 @@ internal static class ItemRulesTests
         yield return ("durability never takes an item's stats away", DurabilityAsync);
         yield return ("item copies keep their values through saves and older saves take the shop form with their specialization", PersistenceAsync);
         yield return ("item details and the equipment status reach the owner over the wire", WireAsync);
+        yield return ("an inventory change goes out as the items that changed and leaves the client the inventory a whole resend gives", InventoryDeltaAsync);
         yield return ("the item reader keeps the known specialization classes and every special bonus", ImportAsync);
         yield return ("potions stack in the bag, so a shop sells them by the count onto one stack and buys back part of it", PotionStacksAsync);
     }
@@ -453,8 +454,7 @@ internal static class ItemRulesTests
         var scratch = new byte[Protocol.Binary.FrameCodec.MaxFrameSize];
         sink.Send(scratch.AsSpan(0, ItemWireMapping.Status(state).Write(scratch)));
         sink.Send(scratch.AsSpan(0, WireMapping.Status(state).Write(scratch)));
-        ItemWireMapping.SendDetails(state, sink, scratch);
-        sink.Send(scratch.AsSpan(0, new InventoryPartPacket(state.InventoryRevision, 0, 1, state.Items.Select(WireMapping.Item).ToArray()).Write(scratch)));
+        new InventorySync().Send(state, sink, scratch);
         sink.Send(scratch.AsSpan(0, new SkillsPacket(state.SkillsRevision, []).Write(scratch)));
         var decoder = new PresenceDecoder(new WorldRenderCatalog(), static _ => { });
         OwnerState? owner = null;
@@ -478,6 +478,122 @@ internal static class ItemRulesTests
         Assert.True(written <= Protocol.Binary.FrameCodec.MaxFrameSize && ItemDetailsPartPacket.Read(buffer.AsSpan(0, written)).Items.Count == many.Length,
             "a full item details part does not fit one frame");
         return Task.CompletedTask;
+    }
+
+    private static Task InventoryDeltaAsync()
+    {
+        var character = Fighter(30);
+        Assert.True(Equip(character, new ItemInstance(Def("OR101")), EquipmentSlot.RingLeft), "the ring did not equip");
+        var potion = Def("PL101", record => record with { Kind = (int)ItemKind.Potion, Price = 25, Weight = 1 });
+        var potions = new ItemInstance(potion, 20);
+        var spare = new ItemInstance(Def("OR101"));
+        var stacks = Enumerable.Range(0, 30).Select(_ => new ItemInstance(potion, 10)).ToArray();
+        Assert.True(character.Inventory.TryPlaceFirstFree(potions) && character.Inventory.TryPlaceFirstFree(spare)
+            && character.Inventory.TryPlaceFirstFree(new ItemInstance(Def("WA101"))) && stacks.All(character.Inventory.TryPlaceFirstFree),
+            "the bag items did not fit");
+        var scratch = new byte[Protocol.Binary.FrameCodec.MaxFrameSize];
+        var sync = new InventorySync();
+        var decoder = new PresenceDecoder(new WorldRenderCatalog(), static _ => { });
+        var first = Owner(OwnerState.Capture(character), sync, scratch);
+        Assert.True(Codes(first).Contains(Protocol.Binary.EtervaleOpcodes.Inventory), "the first inventory did not go out whole");
+        OwnerOf(decoder, first);
+
+        // A potion drunk, a ring sold and an axe picked up. The bag holds its own copies of what it was given.
+        Held(character, potions).Count--;
+        character.Inventory.RemoveAt(character.Inventory.Occupied().Single(pair => pair.Item.InstanceId == spare.InstanceId).Anchor);
+        Assert.True(character.Inventory.TryPlaceFirstFree(new ItemInstance(Def("WA101"))), "the new axe did not fit");
+        var sent = Change(character, sync, decoder, scratch, delta: true);
+        Assert.True(sent.Items.Single(item => item.InstanceId == potions.InstanceId).Count == 19
+            && sent.Items.All(item => item.InstanceId != spare.InstanceId), "the drunk potion or the sold ring did not reach the client");
+
+        // Every stack changed at once is more than one message holds: the inventory goes out whole, and a later change
+        // (the ring bought back) is a delta from it.
+        foreach (var stack in stacks)
+        {
+            Held(character, stack).Count--;
+        }
+
+        Change(character, sync, decoder, scratch, delta: false);
+        Assert.True(character.Inventory.TryPlaceFirstFree(spare), "the ring did not fit again");
+        var back = Change(character, sync, decoder, scratch, delta: true);
+        Assert.True(back.Items.Any(item => item.InstanceId == spare.InstanceId), "the ring bought back did not reach the client");
+
+        Assert.True(!InventoryDeltaPacket.Fits(1000, 0) && InventoryDeltaPacket.Fits(100, 10 * (InventoryItemEntry.MaxSize + ItemDetailEntry.Size)),
+            "the delta's size limit is not the frame's");
+        var item = new InventoryItemEntry(Guid.NewGuid(), 1, 0, 1, 0, -1, 1, 1, "", "");
+        var detail = new ItemDetailEntry { InstanceId = item.InstanceId };
+        var malformed = new byte[Protocol.Binary.FrameCodec.MaxFrameSize];
+        foreach (var (wrong, reason) in new[]
+        {
+            (new InventoryDeltaPacket(1, 2, [item.InstanceId], [(item, detail with { InstanceId = Guid.NewGuid() })]), "pairing an item with another's values"),
+            (new InventoryDeltaPacket(1, 2, [item.InstanceId, item.InstanceId], []), "listing an item twice"),
+            (new InventoryDeltaPacket(1, 2, [Guid.NewGuid()], [(item, detail)]), "changing an item outside its order"),
+            (new InventoryDeltaPacket(1, 2, [item.InstanceId, Guid.NewGuid()], [(item, detail), (item, detail)]), "changing an item twice"),
+        })
+        {
+            var length = wrong.Write(malformed);
+            Assert.Throws<InvalidDataException>(() => InventoryDeltaPacket.Read(malformed.AsSpan(0, length)), $"a delta {reason} was read");
+        }
+
+        var good = new InventoryDeltaPacket(1, 2, [item.InstanceId], [(item, detail)]);
+        var written = good.Write(malformed);
+        var longer = new byte[written + 1];
+        malformed.AsSpan(0, written).CopyTo(longer);
+        BitConverter.TryWriteBytes(longer.AsSpan(0, 4), longer.Length);
+        Assert.True(InventoryDeltaPacket.Read(malformed.AsSpan(0, written)).Order.Single() == item.InstanceId, "a valid delta was not read");
+        Assert.Throws<InvalidDataException>(() => InventoryDeltaPacket.Read(longer), "a delta with trailing bytes was read");
+        Assert.Throws<InvalidDataException>(() => decoder.OnInventoryDelta(good), "a delta that does not follow the inventory held was applied");
+        return Task.CompletedTask;
+    }
+
+    private static ItemInstance Held(PlayerCharacter character, ItemInstance given) =>
+        character.Inventory.Items().Single(item => item.InstanceId == given.InstanceId);
+
+    private static uint[] Codes(List<byte[]> packets) => packets.Select(static packet => BitConverter.ToUInt32(packet, 4)).ToArray();
+
+    // Sends the character's changed inventory through sync to decoder, as a delta or whole, and checks the client then
+    // holds exactly what a whole resend gives a fresh client.
+    private static OwnerState Change(PlayerCharacter character, InventorySync sync, PresenceDecoder decoder, byte[] scratch, bool delta)
+    {
+        character.TouchInventory();
+        var state = OwnerState.Capture(character);
+        var sent = Owner(state, sync, scratch);
+        var codes = Codes(sent);
+        Assert.True(codes.Contains(Protocol.Binary.EtervaleOpcodes.InventoryDelta) == delta
+            && codes.Contains(Protocol.Binary.EtervaleOpcodes.Inventory) != delta && codes.Contains(Protocol.Binary.EtervaleOpcodes.ItemDetails) != delta,
+            delta ? "the change did not go out as a delta" : "a change too large for one message did not go out whole");
+        var whole = Owner(state, new InventorySync(), scratch);
+        Assert.True(!delta || sent.Sum(static packet => packet.Length) < whole.Sum(static packet => packet.Length), "the delta was not smaller than a whole resend");
+        var received = OwnerOf(decoder, sent);
+        var expected = OwnerOf(new PresenceDecoder(new WorldRenderCatalog(), static _ => { }), whole);
+        Assert.True(received.Items.Count == expected.Items.Count && received.Items.Zip(expected.Items).All(static pair => pair.First == pair.Second
+            && pair.First.Details is not null), "the client holds another inventory than a whole resend gives");
+        return received;
+    }
+
+    // The owner packets the presence encoder sends for state, the inventory through sync.
+    private static List<byte[]> Owner(OwnerState state, InventorySync sync, byte[] scratch)
+    {
+        var sink = new PacketList();
+        sink.Send(scratch.AsSpan(0, ItemWireMapping.Status(state).Write(scratch)));
+        sink.Send(scratch.AsSpan(0, WireMapping.Status(state).Write(scratch)));
+        sync.Send(state, sink, scratch);
+        sink.Send(scratch.AsSpan(0, new SkillsPacket(state.SkillsRevision, []).Write(scratch)));
+        return sink.Packets;
+    }
+
+    private static OwnerState OwnerOf(PresenceDecoder decoder, List<byte[]> packets)
+    {
+        OwnerState? owner = null;
+        foreach (var packet in packets)
+        {
+            if (decoder.TryHandle(packet, out var update) && update?.Owner is { } received)
+            {
+                owner = received;
+            }
+        }
+
+        return owner ?? throw new InvalidOperationException("the owner state did not arrive");
     }
 
     private sealed class PacketList : Protocol.Transport.IPacketSink

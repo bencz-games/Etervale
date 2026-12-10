@@ -40,6 +40,30 @@ internal sealed class OwnerItemDecoder
         _parts.Clear();
     }
 
+    // The values at the delta's revision: those of the items it keeps, the changed ones replaced. It follows the details
+    // held (the inventory delta follows the inventory, which followed its details).
+    public void OnDelta(InventoryDeltaPacket delta)
+    {
+        if (delta.BaseRevision != _detailsRevision)
+        {
+            throw new InvalidDataException("Inventory delta does not follow the item details held.");
+        }
+
+        var kept = new HashSet<Guid>(delta.Order);
+        foreach (var id in _details.Keys.Where(id => !kept.Contains(id)).ToArray())
+        {
+            _details.Remove(id);
+        }
+
+        foreach (var (_, detail) in delta.Changed)
+        {
+            _details[detail.InstanceId] = View(detail);
+        }
+
+        _detailsRevision = delta.Revision;
+        _parts.Clear();
+    }
+
     public void OnStatus(OwnerItemStatusPacket status) => _status = status;
 
     public void OnAging(AgingProgressPacket progress) =>

@@ -16,16 +16,6 @@ public static class ItemWireMapping
             [r.Bionic, r.Earth, r.Fire, r.Ice, r.Lighting, r.Poison, r.Water, r.Wind]);
     }
 
-    // The details of every owned item at the owner's inventory revision, in parts that precede its inventory parts.
-    public static void SendDetails(OwnerState owner, IPacketSink connection, byte[] scratch)
-    {
-        var parts = Parts(owner.Items.Select(Detail).ToArray(), ItemDetailsPartPacket.MaxItemsPerPart);
-        for (var part = 0; part < parts.Length; part++)
-        {
-            connection.Send(scratch.AsSpan(0, new ItemDetailsPartPacket(owner.InventoryRevision, part, parts.Length, parts[part]).Write(scratch)));
-        }
-    }
-
     // A list sent in numbered parts of at most perPart entries; an empty list is one empty part.
     public static T[][] Parts<T>(T[] items, int perPart) =>
         items.Length == 0 ? [[]] : items.Chunk(perPart).ToArray();
