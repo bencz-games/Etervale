@@ -19,7 +19,7 @@ internal static class PhotorealTests
         yield return ("temporal jitter is centred and the projection moves by whole clip offsets", JitterAsync);
         yield return ("scene depth is reversed: the near plane is 1, the far plane 0, and both planes are recoverable", ReversedDepthAsync);
         yield return ("colour grade cube files parse and interpolate trilinearly", CubeLutAsync);
-        yield return ("shadow cascades keep their size as the camera turns", CascadesAsync);
+        yield return ("shadow cascades keep their size as the camera turns and skip casters whose shadow misses the camera slice", CascadesAsync);
         yield return ("lamp shadow rows stay with their lamps and refresh in turn", LampRowsAsync);
         yield return ("the split-sum BRDF table conserves energy and reflects fully at grazing smooth angles", BrdfAsync);
         yield return ("the sheen's directional albedo stays within one, grows with its roughness and toward grazing views", SheenAsync);
@@ -279,6 +279,15 @@ internal static class PhotorealTests
         var texel = cascades.TexelWorldSizes[1];
         cascades.Fit(1, Matrix.CreateLookAt(eye, eye + new Vector3(-0.3f, -0.9f, 0.8f), Vector3.Up), projection, light);
         Assert.Near(texel, cascades.TexelWorldSizes[1], 1e-4f);
+
+        // The camera slice's planes: a caster behind the camera whose shadow falls straight down never reaches the slice's
+        // receivers; one ahead in the slice does, and so does one above the slice whose shadow falls into it.
+        var level = new Vector3(0f, 200f, 0f);
+        cascades.Fit(0, Matrix.CreateLookAt(level, level + Vector3.UnitX, Vector3.Up), projection, -Vector3.UnitY);
+        var slice = cascades.Footprints[0];
+        Assert.True(!slice.Shadows(new BoundingBox(new Vector3(-520f, 150f, -10f), new Vector3(-500f, 250f, 10f))), "a caster behind the camera was kept");
+        Assert.True(slice.Shadows(new BoundingBox(new Vector3(290f, 150f, -10f), new Vector3(310f, 250f, 10f))), "a caster in the slice was culled");
+        Assert.True(slice.Shadows(new BoundingBox(new Vector3(290f, 900f, -10f), new Vector3(310f, 950f, 10f))), "a caster whose shadow falls into the slice was culled");
         return Task.CompletedTask;
     }
 

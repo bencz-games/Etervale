@@ -446,7 +446,9 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
   character lit from behind). With `shadowUpdateRate` 0 every frame refits the cascades it redraws every frame
   (`EveryFrameMask`), so their casters are also culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
-  band, widened by 24 texels of filter reach, and the farthest receiver from the light); a map kept for later frames
+  band, widened by 24 texels of filter reach, and the farthest receiver from the light) and to the slice's own planes
+  (its near and far depths and four sides, widened by the same reach): a caster wholly outside one of them whose shadow,
+  swept along the light, never turns toward its inside shadows none of the slice; a map kept for later frames
   keeps its whole light box, which covers a camera that has turned since. Every cascade past the first also skips the
   casters whose shadow cannot reach a receiver that reads it (`ReachesReceivers`): a receiver reads cascade k only at a
   view depth of at least its near (the previous slice's blend band), so at least that far from the eye, whatever way the

@@ -38,11 +38,19 @@ internal sealed class PristonShadowCascades
 
     // Where a cascade's receivers lie for its light: its view (the light's LookAt), the light-space rectangle their samples
     // reach and the farthest receiver from the light. A caster outside the rectangle, or entirely beyond that depth,
-    // shadows none of them.
-    internal readonly record struct ReceiverFootprint(Matrix LightView, Vector2 Min, Vector2 Max, float FarthestDepth)
+    // shadows none of them. SlicePlanes (inward normal xyz, offset w: inside where dot(n, p) + w >= 0), when given, bound
+    // the camera slice itself, widened by the filter's reach: a caster wholly outside one of them, whose shadow (swept
+    // along Travel, the light's direction) never turns toward its inside, shadows none of the slice's receivers either.
+    internal readonly record struct ReceiverFootprint(Matrix LightView, Vector2 Min, Vector2 Max, float FarthestDepth,
+        Vector4[] SlicePlanes = null, Vector3 Travel = default)
     {
         public bool Shadows(BoundingBox caster)
         {
+            if (SlicePlanes is not null && OutsideSlice(caster))
+            {
+                return false;
+            }
+
             var min = new Vector3(float.MaxValue);
             var max = new Vector3(float.MinValue);
             for (var corner = 0; corner < 8; corner++)
@@ -58,6 +66,30 @@ internal sealed class PristonShadowCascades
 
             // LookAt views along -z: a point's depth from the light is -z.
             return max.X >= Min.X && min.X <= Max.X && max.Y >= Min.Y && min.Y <= Max.Y && -max.Z <= FarthestDepth;
+        }
+
+        private bool OutsideSlice(BoundingBox caster)
+        {
+            foreach (var plane in SlicePlanes)
+            {
+                var normal = new Vector3(plane.X, plane.Y, plane.Z);
+                if (Vector3.Dot(normal, Travel) > 0f)
+                {
+                    continue;
+                }
+
+                // The box's corner farthest along the normal: when even it lies outside, the whole box does.
+                var corner = new Vector3(
+                    normal.X >= 0f ? caster.Max.X : caster.Min.X,
+                    normal.Y >= 0f ? caster.Max.Y : caster.Min.Y,
+                    normal.Z >= 0f ? caster.Max.Z : caster.Min.Z);
+                if (Vector3.Dot(normal, corner) + plane.W < 0f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
     private uint _refreshCount;
@@ -220,12 +252,13 @@ internal sealed class PristonShadowCascades
         _fittedEyes[cascade] = eye;
         _receiverNears[cascade] = ReceiverNear(cascade);
         _fitted[cascade] = true;
-        _footprints[cascade] = Footprint(cascade, view, eye, forward, inverseView, tanX, tanY);
+        _footprints[cascade] = Footprint(cascade, view, eye, forward, inverseView, tanX, tanY, direction);
     }
 
     // The light-space footprint of the cascade's receivers: the camera slice it is chosen for (from view depth 0 for the
     // first, Shading.hlsli SunShadow) and the previous slice's blend band, which reads it too, widened by the filter's reach.
-    private ReceiverFootprint Footprint(int cascade, Matrix lightView, Vector3 eye, Vector3 forward, Matrix inverseView, float tanX, float tanY)
+    private ReceiverFootprint Footprint(int cascade, Matrix lightView, Vector3 eye, Vector3 forward, Matrix inverseView, float tanX, float tanY,
+        Vector3 travel)
     {
         var right = Vector3.Normalize(new Vector3(inverseView.M11, inverseView.M12, inverseView.M13));
         var upward = Vector3.Normalize(new Vector3(inverseView.M21, inverseView.M22, inverseView.M23));
@@ -248,7 +281,25 @@ internal sealed class PristonShadowCascades
         }
 
         var reach = _texelWorldSizes[cascade] * FilterReachTexels;
-        return new ReceiverFootprint(lightView, min - new Vector2(reach), max + new Vector2(reach), farthest + reach);
+        // The slice's planes: its near and far view depths and the four sides through the eye, each moved out by the reach.
+        Vector3 Ray(float x, float y) => forward + right * (x * tanX) + upward * (y * tanY);
+        Vector4 Side(Vector3 a, Vector3 b)
+        {
+            var normal = Vector3.Normalize(Vector3.Cross(a, b));
+            normal = Vector3.Dot(normal, forward) < 0f ? -normal : normal;
+            return new Vector4(normal, -Vector3.Dot(normal, eye) + reach);
+        }
+
+        Vector4[] planes =
+        [
+            new(forward, -Vector3.Dot(forward, eye) - near + reach),
+            new(-forward, Vector3.Dot(forward, eye) + far + reach),
+            Side(Ray(-1f, -1f), Ray(-1f, 1f)),
+            Side(Ray(1f, -1f), Ray(1f, 1f)),
+            Side(Ray(-1f, -1f), Ray(1f, -1f)),
+            Side(Ray(-1f, 1f), Ray(1f, 1f)),
+        ];
+        return new ReceiverFootprint(lightView, min - new Vector2(reach), max + new Vector2(reach), farthest + reach, planes, travel);
     }
 
     // The least view depth that reads the cascade: its slice's start, less the previous slice's blend band (Shading.hlsli
