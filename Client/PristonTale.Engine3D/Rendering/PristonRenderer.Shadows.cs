@@ -102,6 +102,9 @@ public sealed partial class PristonRenderer
             var position = _lampShadows.RowPosition(row);
             var radius = _lampShadows.RowRadius(row);
             var casterLight = new Vector4(position, 1f / MathF.Max(radius, 1f));
+            // The casters within the lamp's reach, gathered once for its six faces: one farther than the lamp's radius
+            // stands beyond every receiver it lights, so it shadows none of them.
+            CollectLampCasters(new BoundingSphere(position, radius));
             for (var face = 0; face < PristonCubeFaces.Count; face++)
             {
                 var tile = _lampShadows.FaceRectangle(row, face);
@@ -110,12 +113,25 @@ public sealed partial class PristonRenderer
                 _graphicsDevice.DepthStencilState = DepthStencilState.Default;
                 var viewProjection = PristonLampShadows.FaceViewProjection(position, radius, face);
                 _shaders.ApplyShadowFrame(viewProjection, _renderTime, casterLight);
-                DrawShadowQueueItems(_renderQueueBuilder.Queue.ShadowCasters, viewProjection, skinnedOnly: true);
+                DrawShadowQueueItems(_lampCasters, viewProjection, skinnedOnly: true);
             }
         }
 
         _shaders.ApplyShadowFrame(Matrix.Identity, _renderTime);
         _graphicsDevice.SetRenderTarget(null);
+    }
+
+    private void CollectLampCasters(BoundingSphere reach)
+    {
+        _lampCasters.Clear();
+        var casters = _renderQueueBuilder.Queue.ShadowCasters;
+        for (var i = 0; i < casters.Count; i++)
+        {
+            if (casters[i].Batch.IsSkinned && reach.Intersects(casters[i].Batch.Bounds))
+            {
+                _lampCasters.Add(casters[i]);
+            }
+        }
     }
 
     // Reads the batches, not the queue: a frame that redraws no shadow leaves the queue without casters, and underground

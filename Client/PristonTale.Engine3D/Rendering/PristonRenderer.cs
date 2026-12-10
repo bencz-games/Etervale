@@ -68,6 +68,7 @@ public sealed partial class PristonRenderer : IDisposable
     // Rebuilt on residency changes so Draw remains allocation-free.
     private readonly List<RenderBatch> _renderBatches = [];
     private readonly List<RenderBatch> _shadowBatches = [];
+    private readonly List<PristonRenderQueueItem<RenderBatch>> _lampCasters = [];
     private bool _batchListsDirty;
     // Generations prevent recycled actor slots from validating stale handles.
     private readonly List<ActorRuntime> _actors = [];

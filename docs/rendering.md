@@ -434,8 +434,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   transient lights) keep a row of six 90-degree cube faces storing distance / radius. A lamp keeps its row while it
   stays near; new rows draw at once, the others on every frame a skinned caster's bounds meet the lamp's sphere (and once
   more after the last one left, to clear its shadow), so the shadows follow moving actors without steps. Only skinned
-  batches (actors, animated props)
-  cast; the stage's own occlusion is in its authored light. The edge takes the 5x5 tent (`ShadowTent`), the same in every
+  batches (actors, animated props) cast, those within the lamp's radius gathered once for its six faces (one farther
+  away stands beyond every receiver it lights); the stage's own occlusion is in its authored light. The edge takes the 5x5 tent (`ShadowTent`), the same in every
   frame, not a few fixed taps that would print stepped copies of the silhouette. Characters and monsters do not receive lamp shadows
   (`ActorReceiver`): their smooth-shaded low-polygon bodies would be cut by the hard facets of their own and each
   other's silhouettes; they still cast onto the stage.
