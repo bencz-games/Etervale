@@ -94,7 +94,7 @@ git diff --check
   argument count.
 - `--filter <text>` keeps only cases whose name contains the text (ordinal, case-insensitive).
 - Probes run through `dotnet run ... -- <flag> ...` or directly as
-  `dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll <flag> ...` (used below for GPU probes).
+  `dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll <flag> ...` (used below for GPU probes).
 
 ### Registration and execution model
 
@@ -178,7 +178,7 @@ when reading those assets is authorized. GPU probes:
 - Are MonoGame games on the Native platform (Vulkan): they need a Vulkan driver, a desktop session (a virtual X server
   without Vulkan presentation does not work) and the native runtime the build copies next to the runner (README.md,
   Build).
-- Read the client's compiled content from `<content>`, normally `Client/PristonTale/bin/Release/net10.0/Content`; build
+- Read the client's compiled content from `<content>`, normally `Client/PristonTale/bin/Release/net11.0/Content`; build
   the client first.
 - Honor `MG_HIDDEN_WINDOW=1` to hide the window. It lengthens presentation (about 1.7 ms per frame measured on a GTX
   1050 Ti), so keep the window visible for timing runs.
@@ -251,15 +251,15 @@ when reading those assets is authorized. GPU probes:
   is the atmospheric fog's sky copy; `SkyCaptureRefreshes` counts its redraws.
 
 ```bash
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --verify-shaders Client/PristonTale/bin/Release/net10.0/Content
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --benchmark-render assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/ricarten.json village-2 settings.json 15 2 12 true
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --check-look charselect assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/look
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --capture-hud assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/hud
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --capture-skills assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/skills
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --verify-shaders Client/PristonTale/bin/Release/net11.0/Content
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --benchmark-render assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/ricarten.json village-2 settings.json 15 2 12 true
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --check-look charselect assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/look
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --capture-hud assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/hud
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --capture-skills assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/skills
 dotnet run --project tests/PristonTale.Tests -c Release --no-build -- --inspect-ricarten-ground assets
 ```
 

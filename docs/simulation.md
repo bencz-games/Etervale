@@ -20,7 +20,7 @@ progression, regeneration and movement rates. `World/`, `Physics/` and `Skills/`
 
 | Path | Responsibility |
 | --- | --- |
-| `PristonTale.Simulation.csproj` | net10.0, references only `PristonTale.Geometry`; embeds `Skills/Data/Classes/*.json` |
+| `PristonTale.Simulation.csproj` | net11.0, references only `PristonTale.Geometry`; embeds `Skills/Data/Classes/*.json` |
 | `SimulationCore.cs` | Description constant only |
 | `Characters/CharacterEnums.cs` | `CharacterBrood`, `JobBitCode`, `EquipmentSlot` (`PlayerClass` is in Contracts) |
 | `Characters/JobBits.cs` | The one map between `PlayerClass` and its `JobBitCode`, both ways |
