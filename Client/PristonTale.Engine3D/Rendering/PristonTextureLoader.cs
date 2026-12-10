@@ -15,7 +15,10 @@ public sealed class PristonTextureLoader : IDisposable
     private readonly SurfaceFormat _format;
     private readonly ConcurrentDictionary<string, Texture2D> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<PreparedTexture>>> _preparing = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
+    // Decodes run at once on half the logical processors, from 2 to 8, so a field's textures prepare in parallel while the
+    // thread pool keeps threads for the network and presence work.
+    private static readonly int DecodeSlotCount = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+    private static readonly SemaphoreSlim DecodeSlots = new(DecodeSlotCount, DecodeSlotCount);
     private readonly HashSet<Texture2D> _opaque = [];
     // The classic alpha-test reference value.
     internal const byte AlphaCutoffByte = 60;
