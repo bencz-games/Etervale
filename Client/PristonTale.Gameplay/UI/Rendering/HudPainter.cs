@@ -272,18 +272,26 @@ public sealed class HudPainter : IDisposable
 
     public string Fit(string value, int width) => Measure(value) <= width ? value : HudTextLayout.Fit(value, width, candidate => Measure(candidate));
 
-    // Item info box: nine 16x16 tiles repeated over a box measured in whole tiles.
+    // Item info box: nine 16x16 tiles repeated over a box measured in whole tiles. The tiles do not overlap, so each of the
+    // nine is drawn wherever it goes before the next: the sprite batch draws one texture's run at once.
     public void InfoBox(Rectangle bounds)
     {
         var columns = Math.Max(2, (bounds.Width + 15) / 16);
         var rows = Math.Max(2, (bounds.Height + 15) / 16);
-        for (var column = 0; column < columns; column++)
+        for (var vertical = 0; vertical < 3; vertical++)
         {
-            for (var row = 0; row < rows; row++)
+            var (firstRow, endRow) = vertical == 0 ? (0, 1) : vertical == 2 ? (rows - 1, rows) : (1, rows - 1);
+            for (var horizontal = 0; horizontal < 3; horizontal++)
             {
-                var horizontal = column == 0 ? 0 : column == columns - 1 ? 2 : 1;
-                var vertical = row == 0 ? 0 : row == rows - 1 ? 2 : 1;
-                Sprite(HudArt.InfoBox[vertical * 3 + horizontal], bounds.X + column * 16, bounds.Y + row * 16);
+                var (firstColumn, endColumn) = horizontal == 0 ? (0, 1) : horizontal == 2 ? (columns - 1, columns) : (1, columns - 1);
+                var tile = HudArt.InfoBox[vertical * 3 + horizontal];
+                for (var row = firstRow; row < endRow; row++)
+                {
+                    for (var column = firstColumn; column < endColumn; column++)
+                    {
+                        Sprite(tile, bounds.X + column * 16, bounds.Y + row * 16);
+                    }
+                }
             }
         }
     }
@@ -310,15 +318,24 @@ public sealed class HudPainter : IDisposable
         Sprite(HudArt.HelpTopRight, right, y);
         Sprite(HudArt.HelpBottomLeft, x, bottom);
         Sprite(HudArt.HelpBottomRight, right, bottom);
+        // The edges do not overlap one another: each one's tiles in a run, so the sprite batch draws them at once.
         for (var j = 1; j < sizeW - 1; j++)
         {
             Sprite(HudArt.HelpTop, x + j * 32 + 32, y);
+        }
+
+        for (var j = 1; j < sizeW - 1; j++)
+        {
             Sprite(HudArt.HelpBottom, x + j * 32 + 32, bottom);
         }
 
         for (var k = 1; k < sizeH - 1; k++)
         {
             Sprite(HudArt.HelpLeft, x, y + k * 32);
+        }
+
+        for (var k = 1; k < sizeH - 1; k++)
+        {
             Sprite(HudArt.HelpRight, right, y + k * 32);
         }
 
