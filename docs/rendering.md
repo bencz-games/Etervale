@@ -492,6 +492,9 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history and show no
   frame's jitter over their fine texture. The current frame's nine Gaussian weights depend only on the jitter and are
   computed once a frame (`ReconstructionWeights`). Volumetric and AO noise rotate per frame only with TAA.
+- **Draw order:** a material's state sort key holds 16 bits of an FNV-1a hash of its base texture's name past the
+  loader's absolute folder, folded to lower case, so batches tied in state and depth draw in one order on every install
+  and in every process (an object's own hash code depends on what else the process allocated).
 - **MSAA:** scene target multisampled (2-4), the back buffer never.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.
 
