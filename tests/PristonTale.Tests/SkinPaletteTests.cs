@@ -10,6 +10,38 @@ internal static class SkinPaletteTests
     {
         yield return ("shared skin palettes preserve affine positions, normals, tails and reuse", PackingAsync);
         yield return ("affine palette bounds match scalar corner expansion", BoundsAsync);
+        yield return ("the palette atlas places a pose and its previous pose once a frame, again after a change", AtlasRowsAsync);
+    }
+
+    private static Task AtlasRowsAsync()
+    {
+        var first = new PristonSkinPalette(2);
+        var second = new PristonSkinPalette(1);
+        first.Matrices[0] = Matrix.CreateTranslation(1f, 0f, 0f);
+        first.Pack(1);
+        first.Matrices[0] = Matrix.CreateTranslation(2f, 0f, 0f);
+        first.Pack(2);
+        second.Pack(2);
+
+        var rows = new PristonPaletteRows();
+        rows.BeginFrame(2);
+        Assert.True(rows.Place(first) && rows.Place(second) && !rows.Place(first), "a palette is placed once a frame");
+        Assert.True(PristonPaletteRows.Bases(first) == new Vector4(0f, 6f, 0f, 0f), "the first pose starts the frame's rows");
+        Assert.True(PristonPaletteRows.Bases(second) == new Vector4(12f, 15f, 0f, 0f), "the next palette follows both poses");
+        Assert.True(rows.Count == 18, $"18 rows placed, not {rows.Count}");
+        Assert.True(rows.Rows[0].W == 2f && rows.Rows[6].W == 1f, "the current pose, then the previous frame's");
+
+        first.Pack(2);
+        Assert.True(rows.Place(first) && PristonPaletteRows.Bases(first).X == 18f, "a pose packed again is placed again");
+        rows.MotionFrame = 3;
+        Assert.True(rows.Place(second), "another motion frame places the palette again");
+
+        var other = new PristonPaletteRows();
+        other.BeginFrame(2);
+        Assert.True(other.Place(first) && PristonPaletteRows.Bases(first).X == 0f, "a second atlas places what the first did");
+        rows.BeginFrame(3);
+        Assert.True(rows.Place(second) && PristonPaletteRows.Bases(second).X == 0f, "a new frame starts the rows over");
+        return Task.CompletedTask;
     }
 
     private static Task BoundsAsync()

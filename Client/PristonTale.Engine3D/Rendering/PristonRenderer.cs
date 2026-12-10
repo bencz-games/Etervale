@@ -551,7 +551,7 @@ public sealed partial class PristonRenderer : IDisposable
         Profiler.Begin(RenderSection.Frame);
         EnsureBatchLists();
         _batchUploader.BeginFrame();
-        _shaders.BeginFrame();
+        _shaders.BeginFrame(_motionFrame);
         _shadowDrawCalls = 0;
         _lampShadowMapsUpdated = 0;
         var skyBatchCount = 0;
@@ -640,6 +640,7 @@ public sealed partial class PristonRenderer : IDisposable
             _shadowBatches,
             frame,
             sunShadowRedraw || _lampShadowRedraw != 0);
+        _shaders.PlacePalettes(_renderQueueBuilder.Queue);
         Profiler.End(RenderSection.Queue);
         if (sunShadowRedraw)
         {
@@ -873,7 +874,8 @@ public sealed partial class PristonRenderer : IDisposable
             visibleStaticMeshDiagnostics,
             sunShadowUpdated,
             _lampShadowMapsUpdated,
-            _shadowDrawCalls);
+            _shadowDrawCalls,
+            _shaders.LatePalettePlacements);
         var dayMetering = MathHelper.Clamp((_exposure.IncidentEv100 - 4f) / 4f, 0f, 1f);
         _exposureInputs = new PristonExposureInputs(
             _exposure.PreExposure,

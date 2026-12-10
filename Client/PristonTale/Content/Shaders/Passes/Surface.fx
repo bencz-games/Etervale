@@ -64,6 +64,9 @@ MATERIAL_RESOURCES
 #ifdef GLTF
 GLTF_MATERIAL_RESOURCES
 #endif
+#ifdef SKINNED
+SKINNING_RESOURCES
+#endif
 LIGHTING_RESOURCES(2, 4, 5, 6, 7, 8, 9)
 FOG_RESOURCES(3)
 // The clouds' shadow (Passes/Atmosphere.fx CloudShadow): their transmittance toward the sun around the camera.

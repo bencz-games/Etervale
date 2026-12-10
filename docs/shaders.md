@@ -20,7 +20,7 @@ conventions and the C# classes that own each effect. The frame graph that runs t
 | `Shaders/Lighting/` | `Octahedral.hlsli` (direction mapping), `CubeFaces.hlsli` (the six cube view faces, a direction's face and its place on it, the table of `PristonCubeFaces`), `Environment.hlsli` (the prefiltered environment atlas lookup, for the lit passes and the reflections), `SphericalHarmonics.hlsli` (bands 0-2 and their cosine-convolved irradiance), `Brdf.hlsli` (GGX, height-correlated Smith visibility, Schlick, specular anti-aliasing), `LightingDecl.hlsli` (`LIGHTING_CONSTANTS`, `LIGHTING_RESOURCES`), `Shading.hlsli` (cascaded sun shadows PCF/PCSS, lamp cube shadows, screen-space occlusion, tiled local lights, image-based and hemispherical ambient, specular occlusion). |
 | `Shaders/Atmosphere/` | `FogDecl.hlsli`, `Fog.hlsli`: distance fog toward the captured sky with a forward-scattering sun term. |
 | `Shaders/Materials/` | `MaterialDecl.hlsli` (`MATERIAL_CONSTANTS`, `MATERIAL_RESOURCES`, shading model and layer mode codes), `Material.hlsli` (`SampleSurface`: base colour, second layer, alpha test, visible-face normal), `GltfMaterialDecl.hlsli` and `GltfMaterial.hlsli` (the glTF material of the `GLTF` variant, below). |
-| `Shaders/Vertex/` | `SkinningDecl.hlsli` + `Skinning.hlsli` (rigid one-bone skinning and four weighted bones, current and previous pose, `MAX_BONES 64`), `VertexAnimationDecl.hlsli` + `VertexAnimation.hlsli` (water ripple and wind). |
+| `Shaders/Vertex/` | `SkinningDecl.hlsli` + `Skinning.hlsli` (rigid one-bone skinning and four weighted bones, current and previous pose read from the palette atlas, `PaletteAtlas` and `PaletteBases`), `VertexAnimationDecl.hlsli` + `VertexAnimation.hlsli` (water ripple and wind). |
 | `Shaders/Passes/*.fx` | One file per effect asset (table below). |
 | `Client/PristonTale.Engine3D/Rendering/PristonShaderLibrary.cs` | Owner of the three surface effects: frame block upload (`ApplyFrame`), technique selection (`SelectStaticSurface`, `SelectSkinnedSurface`, `SelectGltfSurface`, `SelectSky`, shadow casters and outlines), white-texture slot binding, `LoadRequired`. |
 | `Client/PristonTale.Engine3D/Rendering/Post/PristonDisplayTransform.cs`, `PristonColorGrading.cs` | CPU references of the display transforms, mesopic vision and the colour grade. |
@@ -53,12 +53,14 @@ Each `.fx` in `Passes/` builds to `Effects/<Name>` (the asset name the C# owner 
 ### Surface.fx register map
 
 Both stages use one cbuffer at `b0`: vertex `SurfaceVertexConstants` (view-projection, caster matrices, UV scrolls,
-`DrawOpacity`, `DrawLight`, previous view-projection, `MotionParams` and `ActorParams`, then skinning or
-vertex-animation constants); pixel `SurfacePixelConstants` (`FRAME_CONSTANTS`, `FOG_CONSTANTS`, `LIGHTING_CONSTANTS`,
-`MATERIAL_CONSTANTS`, then `OutlineColor` and `CloudShadowParams`, in that order). Actor looks: `ActorParams` (skinned only) holds the wobble amplitude and phase and
-whether the second layer is an overlay read on uv0; `ActorReceiver` (material constants) marks a character or monster,
-whose self-illumination stays at the display level and which takes no lamp shadows; `ActorTint` (material constants) adds `albedo x rgb / Exposure` to
-the radiance (clamped at 0) and multiplies the output alpha by `a` after the alpha test.
+`DrawOpacity`, `DrawLight`, previous view-projection, `MotionParams` and `ActorParams`, then skinning (`PaletteBases`:
+where the draw's pose and its previous pose start in the atlas) or vertex-animation constants); pixel
+`SurfacePixelConstants` (`FRAME_CONSTANTS`, `FOG_CONSTANTS`, `LIGHTING_CONSTANTS`, `MATERIAL_CONSTANTS`, then
+`OutlineColor` and `CloudShadowParams`, in that order). Actor looks: `ActorParams` (skinned only) holds the wobble
+amplitude and phase and whether the second layer is an overlay read on uv0; `ActorReceiver` (material constants) marks a
+character or monster, whose self-illumination stays at the display level and which takes no lamp shadows; `ActorTint`
+(material constants) adds `albedo x rgb / Exposure` to the radiance (clamped at 0) and multiplies the output alpha by
+`a` after the alpha test.
 
 | Slot | Resource |
 |---|---|
@@ -72,6 +74,7 @@ the radiance (clamped at 0) and multiplies the output alpha by `a` after the alp
 | t10 | The clouds' shadow map (`CloudShadowMap`, linear, clamp) |
 | t11 - t14 | `GLTF` only: the packed surface (R occlusion, G roughness, B metallic, A clearcoat), emissive (sRGB, A clearcoat roughness), sheen (sRGB, A roughness) and diffuse transmission (sRGB colour, A share) maps; there t1 holds the packed normals (RG the surface's XY, BA the clearcoat's) |
 | t15 | `GLTF` only: a gameplay overlay (`GltfOverlayParams`) |
+| vertex t11 | Skinned and `GLTF`: the palette atlas (`PaletteAtlas`, `Vector4` rows read with `Load`; `PristonPaletteAtlas`) |
 
 The `GLTF` variant (glTF actors, `GltfMaterialRuntime`) reads `BLENDINDICES0` as `uint4` with `BLENDWEIGHT0` (four
 bones of the batch's palette), `TANGENT0` (w the bitangent's sign) and a linear `COLOR0`; its pixel cbuffer adds
@@ -218,9 +221,10 @@ transmittance + in-scatter with the exact optical depth). Sources: `tests/Pristo
 - Skinned meshes cull back faces like the stage unless the material is two-sided; `VisibleFaceNormal` in
   `Material.hlsli` shades the side being seen of two-sided faces.
 - Values shared between HLSL and C# with no compile-time link: `MAX_LOCAL_LIGHTS` (32, in `LightingDecl.hlsli` and
-  `LightCull.fx`) / `PristonShaderLibrary.MaxLocalLightCount`, `MAX_BONES` (64) / `PristonShaderLibrary.MaxBones`,
-  `TILE_SIZE` (16) / `PristonLightCulling.TileSize`, `BINS` (128) / `PristonAutoExposure.Bins`, `MAX_CASCADES` (4) /
-  `PristonShadowCascades.MaxCascades`, the SMAA table sizes / `PristonSmaa`.
+  `LightCull.fx`) / `PristonShaderLibrary.MaxLocalLightCount`, `PALETTE_ATLAS_WIDTH` (1024) /
+  `PristonPaletteRows.Width`, `TILE_SIZE` (16) / `PristonLightCulling.TileSize`, `BINS` (128) /
+  `PristonAutoExposure.Bins`, `MAX_CASCADES` (4) / `PristonShadowCascades.MaxCascades`, the SMAA table sizes /
+  `PristonSmaa`.
 
 ## Related
 

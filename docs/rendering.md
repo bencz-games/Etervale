@@ -42,7 +42,7 @@ sources are in [shaders.md](shaders.md); option fields in [client-settings.md](c
 | `Rendering/PristonTextureLoader.cs`, `PristonImageDecoder.cs`, `PristonMipChain.cs` | Texture decode off-thread, mip chain with alpha-coverage preservation (each chain built level by level over the front of two working buffers, pooled and reused up to 1024x1024 texels), GPU upload. |
 | `Numerics/PristonSimd.cs` | Vector kernels over `Vector128/256/512` (SSE, AVX2, AVX-512 or NEON, whichever the JIT accelerates; scalar otherwise): bone matrix products, palette bounds, BMP row conversion, the alpha-coverage count. Each keeps the scalar code's operations and their order and never fuses a multiply and an add, so every width gives the scalar result bit for bit (`SimdTests`); the client log names the width at startup. |
 | `Rendering/RenderBatch.cs`, `RenderStageHandle.cs`, `RenderQueueBuilder.cs`, `PristonRenderQueue.cs`, `BatchUploader.cs`, `PristonGpuMesh*.cs` | Batches, per-stage residency, culling and sorting, dynamic-buffer uploads. |
-| `Rendering/PristonModelAnimator.cs`, `AnimatedModelRuntime.cs`, `PristonSkinPalette.cs`, `PristonModelNormals.cs`, `PristonMotionSelection.cs`, `CrowdAnimationLod.cs` | Keyframe evaluation, animated scenery, bone palettes (current and previous pose), rebuilt normals, motion clip choice, the crowd level of detail of actor poses. |
+| `Rendering/PristonModelAnimator.cs`, `AnimatedModelRuntime.cs`, `PristonSkinPalette.cs`, `PristonPaletteRows.cs`, `PristonPaletteAtlas.cs`, `PristonModelNormals.cs`, `PristonMotionSelection.cs`, `CrowdAnimationLod.cs` | Keyframe evaluation, animated scenery, bone palettes (current and previous pose) and the frame's palette atlas the vertex shaders read, rebuilt normals, motion clip choice, the crowd level of detail of actor poses. |
 | `Rendering/PristonCamera*.cs` | Orbit camera, collision, field-of-view limits. |
 | `Rendering/PristonDayNightCycle.cs`, `DayNightSettings.cs` | Time of day, sun/moon direction and illuminance, sky colour, lamp factor, night hue. |
 | `Rendering/Lighting/` | Photometry and exposure, stage baked light and floor light field, shadow cascades, lamp shadows, light culling, transient lights, environment lighting, volumetric light, calibration spheres. |
@@ -162,11 +162,25 @@ map and a true-colour or run-length type. The stage collision reader does the sa
   rides on `PristonCornerVertex.Normal`; corners without one (models) are still averaged over their welded faces, and
   scrolling materials keep per-triangle normals.
 - Actors (`AddActor`) get GPU resources shared per `PristonActor`, a bone palette (at most 64 bones,
-  `PristonShaderLibrary.MaxBones`), rebuilt normals, and can be attached to a parent bone (`AttachActor`). A corner keeps
-  the file's smooth normal (as the original shades a body) while it lies within 40 degrees of the normal rebuilt from
-  the bind-pose faces, and takes the rebuilt one beyond (a hard edge the file averaged across). The rebuilt normal
-  averages the faces within 60 degrees of the corner's own, so hard surfaces keep their edges, except around a fold (a face creased against the faces across all three of its edges, the bend of a
-  low-polygon body), where every face around a position is averaged so the bend shades without a flat triangle.
+  `PristonShaderLibrary.MaxBones`; every palette a frame draws goes once into the palette atlas, below), rebuilt
+  normals, and can be attached to a parent bone (`AttachActor`). A corner keeps the file's smooth normal (as the
+  original shades a body) while it lies within 40 degrees of the normal rebuilt from the bind-pose faces, and takes the
+  rebuilt one beyond (a hard edge the file averaged across). The rebuilt normal averages the faces within 60 degrees of
+  the corner's own, so hard surfaces keep their edges, except around a fold (a face creased against the faces across all
+  three of its edges, the bend of a low-polygon body), where every face around a position is averaged so the bend shades
+  without a flat triangle.
+- Palette atlas (`PristonPaletteAtlas`, rows kept by `PristonPaletteRows`): every skinned pose a frame draws lives in
+  one `Vector4` texture (1024 rows a line, growing by whole lines), each palette's rows (three per bone) followed by its
+  previous frame's. After a queue is built (`PristonShaderLibrary.PlacePalettes`: the frame's opaque, cut-out,
+  transparent and shadow-caster queues, or a portrait's) its palettes are placed and uploaded once, before the first
+  pass; a draw passes only where its rows start (`PaletteBases`) instead of copying the palette into its constants
+  (about 6 KB a skinned draw, in the pre-pass, the lit pass, each cascade and each lamp face). A palette packed after
+  the placement, or placed for another motion frame, is placed again and uploaded at once
+  (`PristonRenderStats.LatePalettePlacements`, in the render benchmark's last frame). The rows start over each frame:
+  the upload is recorded in the frame's commands after every draw before it. Placement marks are unique across atlases
+  (each renderer keeps one). The vertex shaders read the same floats the constants held: rigid actors render as they
+  did, glTF actors (four weighted bones) within a few pixels of 3 levels, as the GPU compiler schedules the sums
+  differently.
 - Gameplay looks (`PristonRenderer.Appearance.cs`): `SetActorAppearance(handle, PristonActorAppearance)` sets a signed
   light tint (`Tint`, 1 = a white light added to the lit colour, negative takes light away; the surface shader's
   `ActorTint`), `Opacity` (below 1 the actor's batches move to the transparent queue, blend over the scene without
@@ -472,8 +486,8 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   gold trims shimmering); Gaussian reconstruction of the current frame with sharpness 5 (a third of a pixel); the
   final pass's sharpening gets 0.4 more (capped at 1), since the average of the jittered frames keeps only about two
   thirds of fine texture contrast; depth tolerance 0.06; motion of skinned actors from the previous bone
-  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame; shadow casters, which have no motion,
-  do not set it), of wind and water from the previous animation time. Cut-outs (foliage, flagged by a negative depth
+  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame, and the atlas holds it after the
+  current one), of wind and water from the previous animation time. Cut-outs (foliage, flagged by a negative depth
   in the motion target) take a current weight of up to 0.3 and a gamma down to 0.9 in step with their speed (full at
   8 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history and show no
   frame's jitter over their fine texture. The current frame's nine Gaussian weights depend only on the jitter and are

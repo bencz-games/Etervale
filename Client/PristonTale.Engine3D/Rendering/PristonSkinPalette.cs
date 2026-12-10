@@ -21,6 +21,13 @@ internal sealed class PristonSkinPalette
     public int Count => Matrices.Length;
     public uint Revision { get; private set; }
 
+    // Where PristonPaletteAtlas last placed the rows: its frame, the pose's revision and the motion frame then, and the
+    // first row.
+    internal uint AtlasEpoch { get; set; }
+    internal uint AtlasRevision { get; set; }
+    internal uint AtlasMotionFrame { get; set; }
+    internal int AtlasBase { get; set; }
+
     // frame: the renderer's motion frame (PristonRenderer.MotionFrame) the pose belongs to. The first pack of a frame
     // keeps the rows it replaces as the previous pose of the motion vectors.
     public void Pack(uint frame = 0)
