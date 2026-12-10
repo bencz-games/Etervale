@@ -11,7 +11,7 @@ How the code works is documented in [docs/](docs/README.md).
 
 ## Requirements
 
-- .NET 11 SDK.
+- .NET 11 SDK. The .NET 11 projects compile their async methods to runtime async (`Directory.Build.targets`).
 - [Game data archive](https://drive.google.com/file/d/1b9z7PrSsWzTBY_O-uoIOw4bK-vwKq4p1/view?usp=sharing),
   **published 2026-11-07 at 02:45 (UTC-03:00)**.
 - For the client: a GPU and driver with Vulkan 1.1 or later. The client uses MonoGame's Native platform on Vulkan
