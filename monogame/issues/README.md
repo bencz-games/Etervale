@@ -38,3 +38,4 @@ upstream notes, in `../upstream/`.
 | 024 | [constant-buffer-dirty](024-constant-buffer-dirty.md) | runtime |
 | 025 | [device-robustness](025-device-robustness.md) | runtime |
 | 026 | [uniform-rings](026-uniform-rings.md) | runtime |
+| 027 | [device-caps](027-device-caps.md) | runtime |

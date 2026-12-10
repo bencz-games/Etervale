@@ -20,7 +20,7 @@ internal static unsafe partial class MGG
     /// MGG_Vulkan.cpp). Both change together, with every change of an exported function or of a behaviour the framework
     /// relies on.
     /// </summary>
-    internal const int EtervaleRuntimeVersion = 8;
+    internal const int EtervaleRuntimeVersion = 9;
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_Etervale_RuntimeVersion", ExactSpelling = true)]
     private static extern int Etervale_RuntimeVersion();

@@ -187,6 +187,9 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
 36. **Uniform rings** (`MGVK_EnsureUniformSpace`, `../issues/026-uniform-rings.md`, `upstream/26-uniform-rings.md`): a
     frame whose constants outgrow its 32 MB ring goes on in another ring, kept for later frames (at most four per frame
     in flight), instead of submitting its commands and waiting for them; the descriptor key holds the ring.
+37. **Device capabilities** (`MGG_GraphicsDevice_GetCaps`, `../issues/027-device-caps.md`, `upstream/27-device-caps.md`;
+    interface version 9): 16 vertex texture slots as for the other stages, and anisotropy, multisampling, DXT and depth
+    clamp from the device's limits and enabled features instead of fixed values.
 
 The runtime also prints the swapchain image count and present mode, each uniform ring added past a frame's first, an
 early submission when a frame fills its four rings, and a warning when two resources of one shader share a binding.

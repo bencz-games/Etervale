@@ -2023,33 +2023,42 @@ void MGG_GraphicsDevice_Destroy(MGG_GraphicsDevice* device)
 	delete device;
 }
 
+// Etervale fork (issues/027): the highest sample count of a set of VkSampleCountFlags (1 when none is above it).
+static mgint MGVK_MaxSampleCount(VkSampleCountFlags counts)
+{
+	mgint highest = 1;
+	for (mgint count = 2; count <= 64; count *= 2)
+	{
+		if ((counts & (VkSampleCountFlags)count) != 0)
+			highest = count;
+	}
+	return highest;
+}
+
 void MGG_GraphicsDevice_GetCaps(MGG_GraphicsDevice* device, MGG_GraphicsDevice_Caps& caps)
 {
 	assert(device != nullptr);
 
-	// TODO: Get actual stats from the device!
+	// Etervale fork (issues/027): the slots are the runtime's own (16 textures and samplers a stage, 8 vertex buffers)
+	// within the device's limits, and the rest comes from the features and limits the device was created with. Upstream
+	// reported fixed values, among them 8 vertex texture slots of the 16 the runtime keeps a stage.
+	const auto& limits = device->deviceProperties.limits;
+	caps.MaxTextureSlots = (mgint)std::min<uint32_t>(MAX_TEXTURE_SLOTS, std::min(limits.maxPerStageDescriptorSampledImages, limits.maxPerStageDescriptorSamplers));
+	caps.MaxVertexTextureSlots = caps.MaxTextureSlots;
+	caps.MaxVertexBufferSlots = (mgint)std::min<uint32_t>(8, limits.maxVertexInputBindings);
 
-	caps.MaxTextureSlots = 16;
-	caps.MaxVertexBufferSlots = 8;
-	caps.MaxVertexTextureSlots = 8;
-
-	// TODO: The following values match what were hard coded on the managed
-	// 		 side in GraphicsCapabilities.Native.cs
-	//
-	//		 Need to update the hard code values to get the actual caps
-	//		 from the device itself.
-	caps.MaxTextureAnisotropy = 16;
+	caps.MaxTextureAnisotropy = device->enabledFeatures.samplerAnisotropy ? (mgint)limits.maxSamplerAnisotropy : 1;
 	caps.SupportsNonPowerOfTwo = true;
-	caps.SupportsTextureFilterAnisotropic = true;
-	caps.MaxMultiSampleCount = 4;
-	caps.SupportsDepth24 = true;
+	caps.SupportsTextureFilterAnisotropic = device->enabledFeatures.samplerAnisotropy != VK_FALSE;
+	caps.MaxMultiSampleCount = MGVK_MaxSampleCount(limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts);
+	caps.SupportsDepth24 = true;	// a 24-bit depth takes D32F S8 where D24 S8 is missing (issues/025)
 	caps.SupportsPackedDepthStencil = true;
 	caps.SupportsDepthNonLinear = false;
 	caps.SupportsTextureMaxLevel = true;
-	caps.SupportsDxt1 = true;
-	caps.SupportsS3tc = true;
+	caps.SupportsDxt1 = device->enabledFeatures.textureCompressionBC != VK_FALSE;
+	caps.SupportsS3tc = caps.SupportsDxt1;
 	caps.SupportsSRgb = true;
-	caps.SupportsDepthClamp = true;
+	caps.SupportsDepthClamp = device->enabledFeatures.depthClamp != VK_FALSE;
 	caps.SupportsTextureArrays = true;
 	caps.SupportsVertexTextures = true;
 	caps.SupportsFloatTextures = true;
@@ -2133,24 +2142,7 @@ void MGVK_RecreateSwapChain(
 #endif
 
 	// Clamp the multisample count to the max supported.
-	{
-		mgint maxMultisampleCount = 1;
-		VkSampleCountFlags counts = device->deviceProperties.limits.framebufferColorSampleCounts;
-		if ((counts & VK_SAMPLE_COUNT_64_BIT) != 0)
-			maxMultisampleCount = 64;
-		else if ((counts & VK_SAMPLE_COUNT_32_BIT) != 0)
-			maxMultisampleCount = 32;
-		else if ((counts & VK_SAMPLE_COUNT_16_BIT) != 0)
-			maxMultisampleCount = 16;
-		else if ((counts & VK_SAMPLE_COUNT_8_BIT) != 0)
-			maxMultisampleCount = 8;
-		else if ((counts & VK_SAMPLE_COUNT_4_BIT) != 0)
-			maxMultisampleCount = 4;
-		else if ((counts & VK_SAMPLE_COUNT_2_BIT) != 0)
-			maxMultisampleCount = 2;
-
-		multiSampleCount = std::clamp(multiSampleCount, 1, maxMultisampleCount);
-	}
+	multiSampleCount = std::clamp(multiSampleCount, 1, MGVK_MaxSampleCount(device->deviceProperties.limits.framebufferColorSampleCounts));
 
 	// We store the requested/intended size as canonical swapchain dimensions on the device.
 	device->swapchainWidth = width;
@@ -7387,7 +7379,7 @@ MG_EXPORT void MGG_GraphicsDevice_GetNativeHandles(const MGG_GraphicsDevice* dev
 // a stale build of the fork) would fail later at the first missing export, or worse, call an export whose arguments
 // changed. Bumped with every change of an exported function or of a behaviour the framework relies on, such as a
 // surface format's layout (monogame/issues/002-runtime-version.md).
-#define MGVK_ETERVALE_RUNTIME_VERSION 8
+#define MGVK_ETERVALE_RUNTIME_VERSION 9
 
 MG_EXPORT mgint MGG_Etervale_RuntimeVersion()
 {
