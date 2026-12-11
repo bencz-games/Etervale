@@ -42,3 +42,4 @@ upstream notes, in `../upstream/`.
 | 028 | [rectangle-clear](028-rectangle-clear.md) | runtime, framework |
 | 029 | [present-timings](029-present-timings.md) | runtime, framework |
 | 030 | [net11-framework](030-net11-framework.md) | framework |
+| 031 | [indirect-draws](031-indirect-draws.md) | runtime, framework |

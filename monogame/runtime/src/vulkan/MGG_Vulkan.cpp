@@ -352,6 +352,8 @@ struct MGG_GraphicsDevice
 	uint32_t apiVersion = VK_API_VERSION_1_0;	// Etervale fork (issues/025): the instance's and the device's, the lower
 	VkPhysicalDeviceMemoryProperties deviceMemoryProperties;
 	bool customBorderColorSupported = false;
+	// Etervale fork (issue 031): VK_KHR_draw_indirect_count, enabled where the driver has it.
+	bool drawIndirectCountSupported = false;
 
 	// Etervale fork (issue 012): VK_KHR_pipeline_executable_properties, enabled when MG_PIPELINE_STATISTICS=1 at device
 	// creation and the driver has it: pipelines are then created with their statistics captured, and the last bound
@@ -1645,6 +1647,8 @@ MGG_GraphicsDevice* MGG_GraphicsDevice_Create(MGG_GraphicsSystem* system, MGG_Gr
 			userTypeSupported = true;
 		if (strcmp(extension.extensionName, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME) == 0)
 			pipelineExecutableSupported = true;
+		if (strcmp(extension.extensionName, VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME) == 0)	// Etervale fork (issue 031)
+			device->drawIndirectCountSupported = true;
 	}
 
 	if (!swapChainSupported)
@@ -1695,6 +1699,10 @@ MGG_GraphicsDevice* MGG_GraphicsDevice_Create(MGG_GraphicsSystem* system, MGG_Gr
 	enabledFeatures.depthClamp = device->deviceFeatures.depthClamp;
 	enabledFeatures.fillModeNonSolid = device->deviceFeatures.fillModeNonSolid;
 	enabledFeatures.textureCompressionBC = device->deviceFeatures.textureCompressionBC;
+	// Etervale fork (issue 031): indirect draws of many commands, and their first instance, which a vertex shader reads
+	// (SV_InstanceID) to find its draw's data.
+	enabledFeatures.multiDrawIndirect = device->deviceFeatures.multiDrawIndirect;
+	enabledFeatures.drawIndirectFirstInstance = device->deviceFeatures.drawIndirectFirstInstance;
 	device->enabledFeatures = enabledFeatures;
 
 	VkDeviceCreateInfo deviceCreateInfo = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
@@ -1732,6 +1740,8 @@ MGG_GraphicsDevice* MGG_GraphicsDevice_Create(MGG_GraphicsSystem* system, MGG_Gr
 	}
 	if (hlslFunctionalitySupported)
 		extensions.push_back(VK_GOOGLE_HLSL_FUNCTIONALITY1_EXTENSION_NAME);
+	if (device->drawIndirectCountSupported)	// Etervale fork (issue 031)
+		extensions.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
 	if (userTypeSupported)
 		extensions.push_back(VK_GOOGLE_USER_TYPE_EXTENSION_NAME);
 
@@ -4819,16 +4829,9 @@ void MGG_GraphicsDevice_Draw(MGG_GraphicsDevice* device, MGPrimitiveType primiti
 	vkCmdDraw(frame.commandBuffer, vertexCount, 1, vertexStart, 0);
 }
 
-void MGG_GraphicsDevice_DrawIndexed(MGG_GraphicsDevice* device, MGPrimitiveType primitiveType, mgint primitiveCount, mgint indexStart, mgint vertexStart)
+// Etervale fork (issue 031): the preparation shared by the indexed draws, direct and indirect.
+static VkCommandBuffer MGVK_BeginIndexedDraw(MGG_GraphicsDevice* device, MGPrimitiveType primitiveType)
 {
-	assert(device != nullptr);
-	assert(primitiveCount >= 0);
-	assert(indexStart >= 0);
-	assert(vertexStart >= 0);
-
-	if (primitiveCount <= 0)
-		return;
-
 	auto& frame = device->frames[device->frameIndex];
 	assert(frame.is_recording);
 
@@ -4847,13 +4850,24 @@ void MGG_GraphicsDevice_DrawIndexed(MGG_GraphicsDevice* device, MGPrimitiveType 
 
 	auto indexBuffer = device->indexBuffer;
 	assert(indexBuffer != nullptr);
-
-	// TODO: Detect if we need to rebind the same index buffer?
 	vkCmdBindIndexBuffer(frame.commandBuffer, indexBuffer->buffer, 0, device->indexBufferSize == MGIndexElementSize::SixteenBits ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+	return frame.commandBuffer;
+}
 
+void MGG_GraphicsDevice_DrawIndexed(MGG_GraphicsDevice* device, MGPrimitiveType primitiveType, mgint primitiveCount, mgint indexStart, mgint vertexStart)
+{
+	assert(device != nullptr);
+	assert(primitiveCount >= 0);
+	assert(indexStart >= 0);
+	assert(vertexStart >= 0);
+
+	if (primitiveCount <= 0)
+		return;
+
+	auto cmd = MGVK_BeginIndexedDraw(device, primitiveType);	// Etervale fork (issue 031)
 	auto indexCount = MGVK_GetIndexCount(primitiveType, primitiveCount);
 
-	vkCmdDrawIndexed(frame.commandBuffer, indexCount, 1, indexStart, vertexStart, 0);
+	vkCmdDrawIndexed(cmd, indexCount, 1, indexStart, vertexStart, 0);
 }
 
 void MGG_GraphicsDevice_DrawIndexedInstanced(
@@ -4874,35 +4888,88 @@ void MGG_GraphicsDevice_DrawIndexedInstanced(
     if (primitiveCount <= 0 || instanceCount <= 0)
         return;
 
-	auto& frame = device->frames[device->frameIndex];
-	assert(frame.is_recording);
-
-	MGVK_EnsureUniformSpace(device, frame);
-	MGVK_UpdateRenderPass(device, device->frame, frame.commandBuffer);
-
-	auto topology = ToVkPrimitiveTopology(primitiveType);
-	if (device->pipelineState.topology != topology)
-	{
-		device->pipelineStateDirty = true;
-		device->pipelineState.topology = topology;
-	}
-
-	MGVK_UpdatePipeline(device, frame.commandBuffer, device->frame);
-	MGVK_StampDrawBuffers(device, true);
-
-	auto indexBuffer = device->indexBuffer;
-	assert(indexBuffer != nullptr);
-	vkCmdBindIndexBuffer(frame.commandBuffer, indexBuffer->buffer, 0, device->indexBufferSize == MGIndexElementSize::SixteenBits ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-
+	auto cmd = MGVK_BeginIndexedDraw(device, primitiveType);	// Etervale fork (issue 031)
 	auto indexCount = MGVK_GetIndexCount(primitiveType, primitiveCount);
 
 	vkCmdDrawIndexed(
-		frame.commandBuffer,
+		cmd,
 		indexCount,
 		instanceCount,
 		indexStart,
 		vertexStart,
 		baseInstance);
+}
+
+// Etervale fork (issue 031): drawCount indexed draws whose commands (VkDrawIndexedIndirectCommand: index count, instance
+// count, first index, vertex offset, first instance; 20 bytes) lie at byteOffset in a storage buffer, typically written
+// by an earlier dispatch, whose barrier makes them visible to the indirect read. More than one command needs
+// multiDrawIndirect, a first instance other than 0 drawIndirectFirstInstance (MGG_GraphicsDevice_GetFeatures), and
+// drawCount stays within maxDrawIndirectCount (MGG_GraphicsDevice_GetMaxDrawIndirectCount).
+MG_EXPORT void MGG_GraphicsDevice_DrawIndexedIndirect(MGG_GraphicsDevice* device, MGPrimitiveType primitiveType, MGG_Buffer* arguments, mgint byteOffset, mgint drawCount)
+{
+	assert(device != nullptr);
+	assert(arguments != nullptr && arguments->type == MGBufferType::Storage);
+	assert(byteOffset >= 0 && (byteOffset % 4) == 0);
+	assert(drawCount >= 0 && byteOffset + drawCount * (mgint)sizeof(VkDrawIndexedIndirectCommand) <= arguments->dataSize);
+	assert(drawCount <= 1 || device->enabledFeatures.multiDrawIndirect);
+	assert((uint32_t)drawCount <= device->deviceProperties.limits.maxDrawIndirectCount);
+
+	if (drawCount <= 0)
+		return;
+
+	auto cmd = MGVK_BeginIndexedDraw(device, primitiveType);
+	arguments->frame = device->frame;
+	arguments->used = true;
+	vkCmdDrawIndexedIndirect(cmd, arguments->buffer, (VkDeviceSize)byteOffset, (uint32_t)drawCount, sizeof(VkDrawIndexedIndirectCommand));
+}
+
+// Etervale fork (issue 031): like MGG_GraphicsDevice_DrawIndexedIndirect, the number of commands drawn being the lower of
+// maxDrawCount and the uint at countOffset in a storage buffer (written by the GPU), with VK_KHR_draw_indirect_count.
+// The count read must stay within maxDrawIndirectCount too: 1 without multiDrawIndirect.
+MG_EXPORT void MGG_GraphicsDevice_DrawIndexedIndirectCount(MGG_GraphicsDevice* device, MGPrimitiveType primitiveType, MGG_Buffer* arguments, mgint byteOffset, MGG_Buffer* count, mgint countOffset, mgint maxDrawCount)
+{
+	assert(device != nullptr);
+	assert(device->drawIndirectCountSupported);
+	assert(arguments != nullptr && arguments->type == MGBufferType::Storage);
+	assert(count != nullptr && count->type == MGBufferType::Storage);
+	assert(byteOffset >= 0 && (byteOffset % 4) == 0);
+	assert(countOffset >= 0 && (countOffset % 4) == 0 && countOffset + 4 <= count->dataSize);
+	assert(maxDrawCount >= 0 && byteOffset + maxDrawCount * (mgint)sizeof(VkDrawIndexedIndirectCommand) <= arguments->dataSize);
+	assert((uint32_t)maxDrawCount <= device->deviceProperties.limits.maxDrawIndirectCount);
+
+	if (maxDrawCount <= 0)
+		return;
+
+	auto cmd = MGVK_BeginIndexedDraw(device, primitiveType);
+	arguments->frame = device->frame;
+	arguments->used = true;
+	count->frame = device->frame;
+	count->used = true;
+	vkCmdDrawIndexedIndirectCountKHR(cmd, arguments->buffer, (VkDeviceSize)byteOffset, count->buffer, (VkDeviceSize)countOffset,
+		(uint32_t)maxDrawCount, sizeof(VkDrawIndexedIndirectCommand));
+}
+
+// Etervale fork (issue 031): the optional device features the framework exposes (GraphicsDevice.Features), as bits: 1
+// multi-draw indirect, 2 indirect first instance, 4 indirect draw count.
+MG_EXPORT mgint MGG_GraphicsDevice_GetFeatures(MGG_GraphicsDevice* device)
+{
+	assert(device != nullptr);
+	mgint features = 0;
+	if (device->enabledFeatures.multiDrawIndirect)
+		features |= 1;
+	if (device->enabledFeatures.drawIndirectFirstInstance)
+		features |= 2;
+	if (device->drawIndirectCountSupported)
+		features |= 4;
+	return features;
+}
+
+// Etervale fork (issue 031): the most commands one indirect draw may draw (1 without multiDrawIndirect).
+MG_EXPORT mgint MGG_GraphicsDevice_GetMaxDrawIndirectCount(MGG_GraphicsDevice* device)
+{
+	assert(device != nullptr);
+	auto limit = device->deviceProperties.limits.maxDrawIndirectCount;
+	return (mgint)std::min<uint32_t>(limit, INT32_MAX);
 }
 
 inline mgint getMipScalar(mgint level, mgint value)
@@ -7422,7 +7489,7 @@ MG_EXPORT void MGG_GraphicsDevice_GetNativeHandles(const MGG_GraphicsDevice* dev
 // a stale build of the fork) would fail later at the first missing export, or worse, call an export whose arguments
 // changed. Bumped with every change of an exported function or of a behaviour the framework relies on, such as a
 // surface format's layout (monogame/issues/002-runtime-version.md).
-#define MGVK_ETERVALE_RUNTIME_VERSION 11
+#define MGVK_ETERVALE_RUNTIME_VERSION 12
 
 // Etervale fork (issue 029): the last Present's milliseconds, in order: submitting the frame's commands, in
 // vkQueuePresentKHR, waiting for the fence of the frame prepared next (submitted framesInFlight frames ago) and acquiring

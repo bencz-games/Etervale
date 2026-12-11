@@ -79,3 +79,6 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
   issue 028): clears a rectangle of the bound targets, so a tile of an atlas is cleared without drawing over it.
 - `GraphicsDevice.PresentTimings` (`Graphics/GraphicsDevice.PresentTimings.cs`, issue 029): the last `Present`'s
   milliseconds in its submission, `vkQueuePresentKHR`, the next frame's fence wait and its image acquisition.
+- `GraphicsDevice.Features` (`GraphicsDeviceFeatures`), `DrawIndexedPrimitivesIndirect` and
+  `DrawIndexedPrimitivesIndirectCount` (`Graphics/GraphicsDevice.Indirect.cs`, issue 031): indexed draws whose commands,
+  and optionally their count, the GPU reads from a storage buffer.

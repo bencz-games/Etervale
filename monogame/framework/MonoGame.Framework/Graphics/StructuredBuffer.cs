@@ -18,7 +18,9 @@ namespace Microsoft.Xna.Framework.Graphics
 
         /// <summary>
         /// Also bound to <c>RWStructuredBuffer&lt;T&gt;</c> and <c>RWByteAddressBuffer</c> parameters (u registers), and
-        /// usable as the arguments of <see cref="GraphicsDevice.DispatchIndirect"/>.
+        /// usable as the arguments of <see cref="GraphicsDevice.DispatchIndirect"/> and the commands and count of
+        /// <see cref="GraphicsDevice.DrawIndexedPrimitivesIndirect"/> and
+        /// <see cref="GraphicsDevice.DrawIndexedPrimitivesIndirectCount"/>.
         /// </summary>
         ReadWrite,
     }

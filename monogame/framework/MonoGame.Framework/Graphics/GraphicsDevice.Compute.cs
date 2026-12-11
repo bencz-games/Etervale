@@ -82,14 +82,7 @@ namespace Microsoft.Xna.Framework.Graphics
         /// <exception cref="InvalidOperationException">No compute pass was applied.</exception>
         public unsafe void DispatchIndirect(StructuredBuffer arguments, int byteOffset)
         {
-            if (arguments == null)
-                throw new ArgumentNullException(nameof(arguments));
-            if (arguments.IsDisposed)
-                throw new ObjectDisposedException(nameof(arguments));
-            if (arguments.ShaderAccess != BufferShaderAccess.ReadWrite)
-                throw new ArgumentException("Indirect dispatch arguments live in a BufferShaderAccess.ReadWrite buffer.", nameof(arguments));
-            if (byteOffset < 0 || (byteOffset % 4) != 0 || byteOffset + 12 > arguments.SizeInBytes)
-                throw new ArgumentOutOfRangeException(nameof(byteOffset), "Three uints at a multiple of 4 bytes inside the buffer.");
+            ValidateIndirectBuffer(arguments, nameof(arguments), byteOffset, 12);
             ApplyComputeState();
             MGG.GraphicsDevice_DispatchIndirect(Handle, arguments.Handle, byteOffset);
         }

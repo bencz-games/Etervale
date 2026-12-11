@@ -20,7 +20,7 @@ internal static unsafe partial class MGG
     /// MGG_Vulkan.cpp). Both change together, with every change of an exported function or of a behaviour the framework
     /// relies on.
     /// </summary>
-    internal const int EtervaleRuntimeVersion = 11;
+    internal const int EtervaleRuntimeVersion = 12;
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_Etervale_RuntimeVersion", ExactSpelling = true)]
     private static extern int Etervale_RuntimeVersion();
@@ -122,6 +122,22 @@ internal static unsafe partial class MGG
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DispatchIndirect", ExactSpelling = true)]
     public static extern void GraphicsDevice_DispatchIndirect(MGG_GraphicsDevice* device, MGG_Buffer* arguments, int byteOffset);
+
+    #endregion
+
+    #region Indirect draws (issue 031)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetFeatures", ExactSpelling = true)]
+    public static extern int GraphicsDevice_GetFeatures(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetMaxDrawIndirectCount", ExactSpelling = true)]
+    public static extern int GraphicsDevice_GetMaxDrawIndirectCount(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DrawIndexedIndirect", ExactSpelling = true)]
+    public static extern void GraphicsDevice_DrawIndexedIndirect(MGG_GraphicsDevice* device, PrimitiveType primitiveType, MGG_Buffer* arguments, int byteOffset, int drawCount);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DrawIndexedIndirectCount", ExactSpelling = true)]
+    public static extern void GraphicsDevice_DrawIndexedIndirectCount(MGG_GraphicsDevice* device, PrimitiveType primitiveType, MGG_Buffer* arguments, int byteOffset, MGG_Buffer* count, int countOffset, int maxDrawCount);
 
     #endregion
 
