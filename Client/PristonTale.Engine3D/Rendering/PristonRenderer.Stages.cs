@@ -286,7 +286,11 @@ public sealed partial class PristonRenderer
 
         // The buffers' creation is a step of its own, the copies one a step.
         handle.Arena.Allocate(_graphicsDevice);
-        yield return new StreamingWork(StreamingStep.StaticMeshUpload, 0);
+        if (handle.Arena.HasPendingUploads)
+        {
+            yield return new StreamingWork(StreamingStep.StaticBufferCreate, 0);
+        }
+
         while (handle.Arena.HasPendingUploads)
         {
             var (step, bytes) = handle.Arena.UploadNext();

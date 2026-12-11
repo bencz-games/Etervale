@@ -21,8 +21,6 @@ internal sealed class PristonStaticArena : IDisposable
     public VertexBuffer Vertices { get; private set; }
     public IndexBuffer Indices { get; private set; }
 
-    public int Count => _entries.Count;
-
     public PristonGpuMesh Add(PristonGpuMeshBuilder.PreparedMesh prepared, StreamingStep step = StreamingStep.StaticMeshUpload)
     {
         if (Vertices is not null)
@@ -48,7 +46,7 @@ internal sealed class PristonStaticArena : IDisposable
             startIndices[index] = indices;
             vertices = checked(vertices + meshes[index].Vertices.Length);
             indices = checked(indices + meshes[index].Indices.Length);
-            sixteenBits &= meshes[index].Vertices.Length <= ushort.MaxValue;
+            sixteenBits &= PristonGpuMeshBuilder.FitsSixteenBits(meshes[index].Vertices.Length);
         }
 
         return new Placement(baseVertices, startIndices, vertices, indices, sixteenBits);
@@ -77,38 +75,29 @@ internal sealed class PristonStaticArena : IDisposable
 
     public bool HasPendingUploads => Vertices is not null && _uploaded < _entries.Count;
 
-    // Copies the next mesh into the buffers: its step and bytes.
+    // Copies the next mesh into the buffers, then drops its CPU copy: its step and the bytes copied.
     public (StreamingStep Step, long Bytes) UploadNext()
     {
-        var entry = _entries[_uploaded++];
+        var index = _uploaded++;
+        var entry = _entries[index];
         var prepared = entry.Prepared;
         var stride = PristonStaticVertex.VertexDeclaration.VertexStride;
         Vertices.SetData(entry.Mesh.BaseVertex * stride, prepared.Vertices, 0, prepared.Vertices.Length, stride);
+        int indexSize;
         if (Indices.IndexElementSize == IndexElementSize.SixteenBits)
         {
-            var shortIndices = new ushort[prepared.Indices.Length];
-            for (var i = 0; i < shortIndices.Length; i++)
-            {
-                shortIndices[i] = (ushort)prepared.Indices[i];
-            }
-
-            Indices.SetData(entry.Mesh.StartIndex * sizeof(ushort), shortIndices, 0, shortIndices.Length);
+            indexSize = sizeof(ushort);
+            var shortIndices = PristonGpuMeshBuilder.ToShortIndices(prepared.Indices);
+            Indices.SetData(entry.Mesh.StartIndex * indexSize, shortIndices, 0, shortIndices.Length);
         }
         else
         {
-            Indices.SetData(entry.Mesh.StartIndex * sizeof(int), prepared.Indices, 0, prepared.Indices.Length);
+            indexSize = sizeof(int);
+            Indices.SetData(entry.Mesh.StartIndex * indexSize, prepared.Indices, 0, prepared.Indices.Length);
         }
 
-        if (_uploaded == _entries.Count)
-        {
-            // The CPU copies are no longer needed.
-            for (var index = 0; index < _entries.Count; index++)
-            {
-                _entries[index] = _entries[index] with { Prepared = null };
-            }
-        }
-
-        return (entry.Step, PristonGpuMeshBuilder.EstimateBytes(prepared));
+        _entries[index] = entry with { Prepared = null };
+        return (entry.Step, (long)prepared.Vertices.Length * stride + (long)prepared.Indices.Length * indexSize);
     }
 
     public void UploadAll()

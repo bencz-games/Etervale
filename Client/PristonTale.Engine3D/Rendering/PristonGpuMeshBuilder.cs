@@ -54,7 +54,7 @@ internal sealed class PristonGpuMeshBuilder
             return 0;
         }
 
-        var indexSize = prepared.Vertices.Length <= ushort.MaxValue ? sizeof(ushort) : sizeof(int);
+        var indexSize = FitsSixteenBits(prepared.Vertices.Length) ? sizeof(ushort) : sizeof(int);
         return (long)prepared.Vertices.Length * PristonStaticVertex.VertexDeclaration.VertexStride + (long)prepared.Indices.Length * indexSize;
     }
 
@@ -156,14 +156,23 @@ internal sealed class PristonGpuMeshBuilder
         return staticVertices;
     }
 
+    // A mesh's indices fit 16 bits while it has at most ushort.MaxValue vertices.
+    internal static bool FitsSixteenBits(int vertexCount) => vertexCount <= ushort.MaxValue;
+
+    internal static ushort[] ToShortIndices(int[] indices)
+    {
+        var shortIndices = new ushort[indices.Length];
+        for (var i = 0; i < indices.Length; i++)
+            shortIndices[i] = (ushort)indices[i];
+
+        return shortIndices;
+    }
+
     private IndexBuffer CreateIndexBuffer(int vertexCount, int[] indices)
     {
-        if (vertexCount <= ushort.MaxValue)
+        if (FitsSixteenBits(vertexCount))
         {
-            var shortIndices = new ushort[indices.Length];
-            for (var i = 0; i < indices.Length; i++)
-                shortIndices[i] = (ushort)indices[i];
-
+            var shortIndices = ToShortIndices(indices);
             var indexBuffer = new IndexBuffer(
                 _graphicsDevice,
                 IndexElementSize.SixteenBits,
