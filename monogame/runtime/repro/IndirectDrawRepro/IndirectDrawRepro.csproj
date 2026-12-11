@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Verification program of issue 031 of the fork (monogame/issues/031-indirect-draws.md): indexed draws whose
-    commands the GPU reads from a storage buffer. Program.cs lists the checks; the exit code is the number that failed. Not part of the solution; needs the runtime fork built (monogame/runtime/build.sh).
+    commands the GPU reads from a storage buffer. Program.cs lists the checks; the exit code is the number that failed.
+    Not part of the solution; needs the runtime fork built (monogame/runtime/build.sh).
 
       dotnet run -c Release (project monogame/runtime/repro/IndirectDrawRepro)
       MG_HIDDEN_WINDOW=1 in the environment                       no window on the desktop

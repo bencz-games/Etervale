@@ -24,6 +24,9 @@ namespace Microsoft.Xna.Framework.Graphics
 
         /// <summary><see cref="GraphicsDevice.DrawIndexedPrimitivesIndirectCount"/> is available.</summary>
         DrawIndirectCount = 4,
+
+        /// <summary><see cref="GraphicsDevice.TextureTable"/> is available (issue 032).</summary>
+        TextureTable = 8,
     }
 
     public partial class GraphicsDevice

@@ -20,7 +20,7 @@ internal static unsafe partial class MGG
     /// MGG_Vulkan.cpp). Both change together, with every change of an exported function or of a behaviour the framework
     /// relies on.
     /// </summary>
-    internal const int EtervaleRuntimeVersion = 12;
+    internal const int EtervaleRuntimeVersion = 13;
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_Etervale_RuntimeVersion", ExactSpelling = true)]
     private static extern int Etervale_RuntimeVersion();
@@ -138,6 +138,22 @@ internal static unsafe partial class MGG
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DrawIndexedIndirectCount", ExactSpelling = true)]
     public static extern void GraphicsDevice_DrawIndexedIndirectCount(MGG_GraphicsDevice* device, PrimitiveType primitiveType, MGG_Buffer* arguments, int byteOffset, MGG_Buffer* count, int countOffset, int maxDrawCount);
+
+    #endregion
+
+    #region Texture table (issue 032)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Capacity", ExactSpelling = true)]
+    public static extern int TextureTable_Capacity(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Add", ExactSpelling = true)]
+    public static extern int TextureTable_Add(MGG_GraphicsDevice* device, MGG_Texture* texture);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Remove", ExactSpelling = true)]
+    public static extern void TextureTable_Remove(MGG_GraphicsDevice* device, MGG_Texture* texture);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_SetSampler", ExactSpelling = true)]
+    public static extern void TextureTable_SetSampler(MGG_GraphicsDevice* device, int slot, MGG_SamplerState* state);
 
     #endregion
 

@@ -82,3 +82,5 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
 - `GraphicsDevice.Features` (`GraphicsDeviceFeatures`), `DrawIndexedPrimitivesIndirect` and
   `DrawIndexedPrimitivesIndirectCount` (`Graphics/GraphicsDevice.Indirect.cs`, issue 031): indexed draws whose commands,
   and optionally their count, the GPU reads from a storage buffer.
+- `GraphicsDevice.TextureTable` (`Graphics/TextureTable.cs`, issue 032): textures and samplers shaders index in a table
+  bound once (descriptor set 2), `GraphicsDeviceFeatures.TextureTable`, `ShaderRequirements.TextureTable`.

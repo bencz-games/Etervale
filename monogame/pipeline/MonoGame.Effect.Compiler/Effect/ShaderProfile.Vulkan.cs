@@ -276,6 +276,14 @@ namespace MonoGame.Effect
 
                 foreach (SpirvVariable variable in withDescriptorSet)
                 {
+                    // Etervale fork (issue 032): the device's texture table, not a resource of the shader.
+                    if (variable.DescriptorSet == TableSet)
+                    {
+                        CheckTableVariable(variable, ref errorsAndWarnings);
+                        shaderData.Requirements |= MgfxShaderRequirements.TextureTable;
+                        continue;
+                    }
+
                     // Etervale fork: storage buffers, storage images and acceleration structures (issues 005, 006, 008).
                     if (TryAddStorage(variable, storage, ref errorsAndWarnings))
                         continue;
@@ -414,12 +422,29 @@ namespace MonoGame.Effect
                     }
                 }
 
+                // Etervale fork (issue 032): a sampler of the shader's own gets its binding through an image of the
+                // shader's own it samples; one that samples only table textures (or an array of them) would have none.
+                foreach (var variable in withDescriptorSet)
+                {
+                    var type = variable.Pointer.PointerType;
+                    var isSampler = type is SpirvTypeSampler || (type as SpirvTypeArray)?.ElementType is SpirvTypeSampler ||
+                        (type as SpirvTypeRuntimeArray)?.ElementType is SpirvTypeSampler;
+                    var name = variable.Name ?? variable.Id;
+                    if (isSampler && variable.DescriptorSet != TableSet && !samplers.Any(s => s.samplerName == name))
+                    {
+                        errorsAndWarnings += $"'{name}': a sampler of the shader's own samples its own textures; table textures " +
+                            "take table samplers, and arrays of samplers belong to the table.\n";
+                        throw new ShaderCompilerException();
+                    }
+                }
+
                 // Gather the input attributes.
                 var attributes = new List<ShaderData.Attribute>();
                 if (isVertexShader)
                 {
-                    // Sort by the location.
-                    var sorted = reflectionInfo.Input.OrderBy(i => i.Location);
+                    // Sort by the location. (Etervale fork, issue 032: built-in inputs such as SV_InstanceID have no
+                    // location and are no vertex element.)
+                    var sorted = reflectionInfo.Input.Where(i => i.Location.HasValue).OrderBy(i => i.Location);
 
                     foreach (SpirvVariable input in sorted)
                     {
@@ -672,6 +697,31 @@ namespace MonoGame.Effect
                     }
                     catch { }
                 }
+            }
+        }
+
+        // Etervale fork (issue 032): the descriptor set of the texture table, which the runtime binds: its textures at
+        // binding 0 ([[vk::binding(0, 2)]] Texture2D TableTextures[]) and its samplers at binding 1
+        // ([[vk::binding(1, 2)]] SamplerState TableSamplers[]). A table texture is sampled with a table sampler: the
+        // reflection follows a sampled image only to a variable loaded directly, not through the array's access chain.
+        internal const uint TableSet = 2;
+
+        static void CheckTableVariable(SpirvVariable variable, ref string errorsAndWarnings)
+        {
+            var name = variable.Name ?? variable.Id;
+            var element = (variable.Pointer.PointerType as SpirvTypeRuntimeArray)?.ElementType;
+            // The table's descriptors are sampled 2D images, one layer, one sample (Texture2D), and samplers.
+            var valid = variable.BindingSlot switch
+            {
+                0 => element is SpirvTypeImage { Dimensionality: ImageDimensionality.TwoD, Sampled: 1, Arrayed: false, Multisampled: false },
+                1 => element is SpirvTypeSampler,
+                _ => false,
+            };
+            if (!valid)
+            {
+                errorsAndWarnings += $"'{name}': descriptor set 2 is the texture table: [[vk::binding(0, 2)]] Texture2D Name[] and " +
+                    "[[vk::binding(1, 2)]] SamplerState Name[] only.\n";
+                throw new ShaderCompilerException();
             }
         }
 

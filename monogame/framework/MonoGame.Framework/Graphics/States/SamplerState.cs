@@ -257,6 +257,9 @@ namespace Microsoft.Xna.Framework.Graphics
             }
         }
 
+        // Etervale fork (issue 032): a static state (LinearWrap...) is cloned per device before it is bound.
+        internal bool IsDefaultStateObject => _defaultStateObject;
+
         internal void BindToGraphicsDevice(GraphicsDevice device)
         {
             if (_defaultStateObject)

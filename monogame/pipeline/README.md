@@ -2,13 +2,16 @@
 
 MGCB compiles the client's effects (`Client/PristonTale/Content/Content.mgcb`) with the processor built here instead of
 the one inside the `dotnet-mgcb` tool. What it adds to MonoGame v3.8.6's Vulkan effect compiler (`../issues/005` to
-`008`):
+`008`, `032`):
 - **compute passes**: `ComputeShader = compile cs_6_0 F();` in a pass of its own;
 - **storage resources**: `StructuredBuffer`, `ByteAddressBuffer` (t registers), `RWStructuredBuffer`,
   `RWByteAddressBuffer`, `RWTexture2D` (u registers), and `RaytracingAccelerationStructure` (SM 6.5);
 - **shader model 6.5**: `vs_6_5`, `ps_6_5`, `cs_6_5`, for Vulkan 1.2 (SPIR-V 1.5) with `SPV_KHR_ray_query`;
 - **MGFX 12**: each shader's stage, storage list, thread group size and requirements, each pass's compute shader. The
   framework of `../framework` reads MGFX 10 to 12.
+- **the texture table** (`../issues/032`): descriptor set 2, `[[vk::binding(0, 2)]] Texture2D Name[]` and
+  `[[vk::binding(1, 2)]] SamplerState Name[]`, left out of the shader's own bindings and marked as a requirement; the
+  effect parser takes arrays of samplers; built-in vertex inputs such as `SV_InstanceID` are no vertex elements.
 
 A `vs_6_0`/`ps_6_0` effect compiles to the same shaders as with upstream's processor: a game's 28 effects, 142
 shaders, were identical byte for byte (issue 007).

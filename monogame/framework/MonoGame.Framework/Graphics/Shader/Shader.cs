@@ -112,6 +112,8 @@ namespace Microsoft.Xna.Framework.Graphics
         None = 0,
         /// <summary>Ray queries (SM 6.5 profiles, SPIR-V 1.5 with SPV_KHR_ray_query); the runtime does not support them yet.</summary>
         RayQuery = 1,
+        /// <summary>The texture table (descriptor set 2, issue 032): <see cref="GraphicsDeviceFeatures.TextureTable"/>.</summary>
+        TextureTable = 2,
     }
 
     internal partial class Shader : GraphicsResource
@@ -253,6 +255,12 @@ namespace Microsoft.Xna.Framework.Graphics
                 throw new NotSupportedException(
                     $"Shader {Entrypoint} ({SourceFile}) uses ray queries (an SM 6.5 profile): the runtime does not enable " +
                     "VK_KHR_ray_query and acceleration structures.");
+            }
+            if ((requirements & ShaderRequirements.TextureTable) != 0 && GraphicsDevice.TextureTable == null)
+            {
+                throw new NotSupportedException(
+                    $"Shader {Entrypoint} ({SourceFile}) reads the texture table, which the device does not support " +
+                    "(GraphicsDeviceFeatures.TextureTable).");
             }
         }
 

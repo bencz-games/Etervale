@@ -43,3 +43,4 @@ upstream notes, in `../upstream/`.
 | 029 | [present-timings](029-present-timings.md) | runtime, framework |
 | 030 | [net11-framework](030-net11-framework.md) | framework |
 | 031 | [indirect-draws](031-indirect-draws.md) | runtime, framework |
+| 032 | [texture-table](032-texture-table.md) | runtime, framework, pipeline |
