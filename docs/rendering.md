@@ -213,7 +213,7 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 | 6 | `Environment` | IBL on, every 250 ms | Six dome faces, SH irradiance, octahedral map, prefiltered atlas. |
 | 7 | `Sky` | always | Domes: their layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. Realistic sky: `SkyScene` straight into the scene's colour and motion, after the pre-pass's AO (between 9 and 10) only where no surface wrote a depth, else (no pre-pass, or a pre-passed surface whose blend reads the colour under it) over the whole target before the surfaces. |
 | 8 | `Prepass` | no MSAA, not `Overdraw` | Depth, linear depth, normals (smoothness in alpha), motion of opaque surfaces and cut-outs. |
-| 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | GTAO and contact shadows at half resolution, blur. |
+| 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | Half-resolution depth copy, GTAO and contact shadows at half resolution, blur. |
 | 10 | `LightCulling` | any local light | 16x16 tile masks (depth-bounded after the pre-pass). |
 | - | (outline) | an actor with `SetActorOutline` | `DrawOutlines`: the actor flat in one colour, shifted 1.4 px scaled by the screen height over 600 (times the outline strength) in four directions, pushed back 16 units and writing depth, so the lit actor covers it and only a rim stays. |
 | 11 | `Opaque`, `Masked` | always | Lit pass; after the pre-pass it tests its surfaces for equal depth without writing it (cut-out texels the pre-pass discarded fail before shading). Without the pre-pass, TAA motion is written here. |
@@ -484,10 +484,11 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 
 ## Screen-space and image-based passes
 
-- **GTAO and contact shadows** (`Post/PristonScreenOcclusion.cs`): radius 90 units, at most 48 half-res pixels; contact
-  march 24 units toward the sun with 12-unit thickness and a fixed per-pixel jitter, sun only. The lit pass upsamples by
-  depth; AO also gives specular occlusion. The sun's visibility is the darker of the contact shadow and the cascades,
-  so a surface both shade is not darkened twice; characters and monsters take no contact shadows (the march across
+- **GTAO and contact shadows** (`Post/PristonScreenOcclusion.cs`): radius 90 units, at most 48 half-res pixels, its
+  horizon steps reading a half-resolution copy of the depth (one texel per pixel); the contact march, 24 units toward
+  the sun with 12-unit thickness and a fixed per-pixel jitter, reads the full-resolution depth, sun only. The lit pass
+  upsamples by depth; AO also gives specular occlusion. The sun's visibility is the darker of the contact shadow and
+  the cascades, so a surface both shade is not darkened twice; characters and monsters take no contact shadows (the march across
   their thin bodies left dark patches that moved with the view and the pose).
 - **Image-based lighting** (`Lighting/PristonEnvironmentLighting.cs`): dome faces at 64 px, SH irradiance scaled to the
   light model's sky light (dome at most at its visible level, a uniform fill for the rest), five GGX levels from a
