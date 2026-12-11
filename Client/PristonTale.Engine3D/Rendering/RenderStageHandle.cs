@@ -39,6 +39,9 @@ public sealed class RenderStageHandle
 
     internal List<RenderBatch> ShadowBatches { get; } = [];
 
+    // The vertex and index buffers of the static batches and shadow aggregates.
+    internal PristonStaticArena Arena { get; } = new();
+
     internal List<AnimatedModelRuntime> AnimatedModels { get; } = [];
 
     internal List<AnimatedStageGroupRuntime> AnimatedGroups { get; } = [];
@@ -65,5 +68,7 @@ public sealed class RenderStageHandle
             batch.SkinnedBuffer?.Dispose();
             batch.SkinnedIndexBuffer?.Dispose();
         }
+
+        Arena.Dispose();
     }
 }

@@ -23,7 +23,7 @@ public sealed partial class PristonRenderer
         RenderStageHandle handle,
         StaticShadowCollector shadowCollector)
     {
-        AddGroups(BuildStageGroups(stage), stage.Materials, assetDirectory, handle.Batches, shadowCollector);
+        AddGroups(BuildStageGroups(stage), stage.Materials, assetDirectory, handle, shadowCollector);
     }
 
     private static Dictionary<int, List<PristonCornerVertex>> BuildStageGroups(PristonStage stage)
@@ -68,7 +68,7 @@ public sealed partial class PristonRenderer
             WithBakedLight(PristonModelGeometry.BuildGroups(model, world, Color.White), model.Materials, bakedLight),
             model.Materials,
             assetDirectory,
-            handle.Batches,
+            handle,
             shadowCollector);
     }
 
@@ -531,9 +531,10 @@ public sealed partial class PristonRenderer
         Dictionary<int, List<PristonCornerVertex>> groups,
         IReadOnlyList<PristonMaterial> materials,
         string assetDirectory,
-        List<RenderBatch> target,
+        RenderStageHandle handle,
         StaticShadowCollector shadowCollector)
     {
+        var target = handle.Batches;
         var merged = new Dictionary<StaticMergeKey, (PristonMaterialRuntime Material, List<PristonCornerVertex> Vertices)>();
         foreach (var (materialIndex, vertices) in groups)
         {
@@ -580,7 +581,7 @@ public sealed partial class PristonRenderer
             else
             {
                 var vertexArray = vertices.ToArray();
-                var mesh = runtimeMaterial.TextureFormState == 0 ? _meshBuilder.CreateStaticMesh(vertexArray) : null;
+                var mesh = runtimeMaterial.TextureFormState == 0 ? handle.Arena.Add(_meshBuilder.PrepareStaticMesh(vertexArray)) : null;
                 var dynamicVertices = mesh is null ? ToDynamicVertices(vertexArray) : [];
                 target.Add(new RenderBatch(
                     dynamicVertices,
@@ -594,7 +595,7 @@ public sealed partial class PristonRenderer
         foreach (var (_, entry) in merged)
         {
             var vertexArray = entry.Vertices.ToArray();
-            var mesh = _meshBuilder.CreateStaticMesh(vertexArray);
+            var mesh = handle.Arena.Add(_meshBuilder.PrepareStaticMesh(vertexArray));
             target.Add(new RenderBatch(
                 [],
                 [],

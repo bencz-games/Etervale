@@ -112,6 +112,8 @@ public sealed partial class PristonRenderer
         AddAnimatedModelGroups(animatedModels, handle);
 
         AddStaticShadowAggregate(handle, shadowCollector);
+        handle.Arena.Allocate(_graphicsDevice);
+        handle.Arena.UploadAll();
 
         LogAnimatedStageSummary(handle);
         AssignEmitterGlowColors(handle, stage);
@@ -281,6 +283,15 @@ public sealed partial class PristonRenderer
         {
             yield return step;
         }
+
+        // The buffers' creation is a step of its own, the copies one a step.
+        handle.Arena.Allocate(_graphicsDevice);
+        yield return new StreamingWork(StreamingStep.StaticMeshUpload, 0);
+        while (handle.Arena.HasPendingUploads)
+        {
+            var (step, bytes) = handle.Arena.UploadNext();
+            yield return new StreamingWork(step, bytes);
+        }
     }
 
     private static BoundingBox UnionBatchBounds(IReadOnlyList<RenderBatch> batches)
@@ -408,14 +419,12 @@ public sealed partial class PristonRenderer
 
         foreach (var prepared in CompletedResult(preparation))
         {
-            var uploaded = prepared.Mesh is null ? null : _meshBuilder.Upload(prepared.Mesh);
             handle.Batches.Add(new RenderBatch(
                 prepared.Vertices,
                 [],
-                uploaded,
+                prepared.Mesh is null ? null : handle.Arena.Add(prepared.Mesh),
                 prepared.Material,
                 ShadowCoveredByAggregate: prepared.ShadowCoveredByAggregate));
-            yield return new StreamingWork(StreamingStep.StaticMeshUpload, PristonGpuMeshBuilder.EstimateBytes(prepared.Mesh));
         }
     }
 
@@ -447,7 +456,7 @@ public sealed partial class PristonRenderer
 
         foreach (var cell in collector.OrderedCells())
         {
-            var mesh = _meshBuilder.CreateStaticMesh(cell.ToArray());
+            var mesh = handle.Arena.Add(_meshBuilder.PrepareStaticMesh(cell.ToArray()));
             handle.ShadowBatches.Add(new RenderBatch([], [], mesh, collector.Material, ForceCastsShadow: true));
         }
     }
@@ -481,9 +490,8 @@ public sealed partial class PristonRenderer
 
         foreach (var prepared in CompletedResult(preparation))
         {
-            var mesh = _meshBuilder.Upload(prepared);
+            var mesh = handle.Arena.Add(prepared, StreamingStep.ShadowAggregateUpload);
             handle.ShadowBatches.Add(new RenderBatch([], [], mesh, collector.Material, ForceCastsShadow: true));
-            yield return new StreamingWork(StreamingStep.ShadowAggregateUpload, PristonGpuMeshBuilder.EstimateBytes(prepared));
         }
     }
 

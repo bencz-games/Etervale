@@ -21,11 +21,6 @@ internal sealed class PristonGpuMeshBuilder
         BoundingBox Bounds,
         bool OpaqueVertices);
 
-    public PristonGpuMesh CreateStaticMesh(PristonCornerVertex[] vertices)
-    {
-        return Upload(PrepareStaticMesh(vertices));
-    }
-
     public PreparedMesh PrepareStaticMesh(PristonCornerVertex[] vertices)
     {
         var uniqueVertices = new List<PristonCornerVertex>(vertices.Length);

@@ -237,7 +237,7 @@ public sealed partial class PristonRenderer
                 {
                     _graphicsDevice.SetVertexBuffer(batch.Mesh.VertexBuffer);
                     _graphicsDevice.Indices = batch.Mesh.IndexBuffer;
-                    _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, batch.Mesh.PrimitiveCount);
+                    _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, batch.Mesh.BaseVertex, batch.Mesh.StartIndex, batch.Mesh.PrimitiveCount);
                 }
                 else
                 {
