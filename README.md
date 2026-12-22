@@ -3,6 +3,8 @@
 Etervale is a C# and MonoGame reimplementation of Priston Tale. Gameplay authority runs on the game server.
 The server uses SQLite by default; PostgreSQL remains an option.
 
+This project started around 2009~2010 using XNA.... It was later ported to MonoGame, and more recently development accelerated significantly with the help of AI tools, always with careful reviews and a strong focus on code quality and clean architecture
+
 The game is online only. The client and server speak Etervale's own protocol over TLS on port 10009, and the server
 is authoritative.
 
@@ -184,7 +186,7 @@ specified by GPLv3. Private forks and modifications used only internally do not 
 modified server for remote players, without distributing the server program, does not by itself trigger GPLv3's
 source-sharing requirement.
 
-This license does not grant rights to separately supplied game assets, original reference source, or third-party
+This license does not grant rights to separately supplied game assets or third-party
 dependencies. Those remain subject to their own terms.
 
 ### Third-party models
