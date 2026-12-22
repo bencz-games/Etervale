@@ -107,9 +107,6 @@ Etervale is multi-platform: the client, the server and the tools must build and 
   quality and validate it with captures.
 - Use `AssetFiles` (`Shared/PristonTale.Assets`) for original asset paths. Check version and encoding before extracting
   behavior from local reference material.
-- Never cite the original source in this repository: no file names, paths, line numbers, function or struct names
-  from it in code, comments, identifiers, messages, tests or documentation, and no mention of where local reference
-  material is kept. Describe behavior, rules and binary formats in Etervale's own terms.
 - Keep database migrations structural. Import authored world data through `tools/PristonTale.WorldImport`, preserving
   duplicate definitions and unresolved references. Check importer, repository, runtime catalog, and both providers when
   data contracts change.
