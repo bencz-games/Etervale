@@ -1,0 +1,66 @@
+[
+  {
+    "old": "    protected SDLSurface createSDLSurface(Context context) {",
+    "new": "    // Etervale fork: a managed host reserves the activity and owns the game thread.\n    private boolean mNativeActivityAccepted;\n\n    protected boolean acceptNativeActivity() { return true; }\n    protected boolean hasExternalGameThread() { return false; }\n    protected boolean deferNativeDestroy() { return false; }\n\n    protected SDLSurface createSDLSurface(Context context) {"
+  },
+  {
+    "old": "        super.onCreate(savedInstanceState);\n\n        try {",
+    "new": "        super.onCreate(savedInstanceState);\n        mNativeActivityAccepted = acceptNativeActivity();\n        if (!mNativeActivityAccepted) {\n            finish();\n            return;\n        }\n\n        try {"
+  },
+  {
+    "old": "        super.onPause();\n",
+    "new": "        super.onPause();\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onResume();\n",
+    "new": "        super.onResume();\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onStop();\n",
+    "new": "        super.onStop();\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onStart();\n",
+    "new": "        super.onStart();\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onLowMemory();\n",
+    "new": "        super.onLowMemory();\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onWindowFocusChanged(hasFocus);\n",
+    "new": "        super.onWindowFocusChanged(hasFocus);\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        super.onConfigurationChanged(newConfig);\n",
+    "new": "        super.onConfigurationChanged(newConfig);\n        if (!mNativeActivityAccepted) return;\n"
+  },
+  {
+    "old": "        Log.v(TAG, \"onDestroy()\");\n\n        if (mHIDDeviceManager != null) {",
+    "new": "        Log.v(TAG, \"onDestroy()\");\n        if (mNativeActivityAccepted && !deferNativeDestroy()) {\n            releaseNativeActivity();\n        }\n        super.onDestroy();\n    }\n\n    protected final void releaseNativeActivity() {\n        if (mHIDDeviceManager != null) {"
+  },
+  {
+    "old": "        if (SDLActivity.mBrokenLibraries) {\n           super.onDestroy();\n           return;\n        }",
+    "new": "        if (SDLActivity.mBrokenLibraries) {\n           return;\n        }"
+  },
+  {
+    "old": "        SDLActivity.nativeQuit();\n\n        super.onDestroy();\n    }",
+    "new": "        SDLActivity.nativeQuit();\n    }"
+  },
+  {
+    "old": "    public void onBackPressed() {\n        // Check",
+    "new": "    public void onBackPressed() {\n        if (!mNativeActivityAccepted) {\n            super.onBackPressed();\n            return;\n        }\n        // Check"
+  },
+  {
+    "old": "    public boolean dispatchKeyEvent(KeyEvent event) {\n\n        if (SDLActivity.mBrokenLibraries) {",
+    "new": "    public boolean dispatchKeyEvent(KeyEvent event) {\n\n        if (!mNativeActivityAccepted) return super.dispatchKeyEvent(event);\n        if (SDLActivity.mBrokenLibraries) {"
+  },
+  {
+    "old": "        if (mNextNativeState == NativeState.PAUSED) {\n            if (mSDLThread != null) {",
+    "new": "        if (mNextNativeState == NativeState.PAUSED) {\n            if (mSDLThread != null || (mSingleton != null && mSingleton.hasExternalGameThread())) {"
+  },
+  {
+    "old": "                if (mSDLThread == null) {\n                    // This is the entry point to the C app.\n                    // Start up the C app thread and enable sensor input for the first time\n                    // FIXME: Why aren't we enabling sensor input at start?\n\n                    mSDLThread = new Thread(new SDLMain(), \"SDLThread\");\n                    mSurface.enableSensor(Sensor.TYPE_ACCELEROMETER, true);\n                    mSDLThread.start();\n\n                    // No nativeResume(), don't signal Android_ResumeSem\n                } else {",
+    "new": "                if (mSDLThread == null && (mSingleton == null || !mSingleton.hasExternalGameThread())) {\n                    // The managed Android host starts and owns the game loop.\n                    mSurface.enableSensor(Sensor.TYPE_ACCELEROMETER, true);\n                } else {"
+  }
+]

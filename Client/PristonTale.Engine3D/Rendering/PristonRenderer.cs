@@ -64,6 +64,7 @@ public sealed partial class PristonRenderer : IDisposable
     private readonly PresentationSettings _presentation;
     private readonly PristonSceneTargets _sceneTargets;
     private int _multiSampleCount;
+    private int _sceneScalePercent = 100;
     private readonly List<RenderStageHandle> _stages = [];
     // Rebuilt on residency changes so Draw remains allocation-free.
     private readonly List<RenderBatch> _renderBatches = [];
@@ -158,13 +159,14 @@ public sealed partial class PristonRenderer : IDisposable
     private PristonExposureInputs _exposureInputs;
     private readonly Dictionary<BlendState, BlendState> _temporalBlendStates = new(ReferenceEqualityComparer.Instance);
 
-    public PristonRenderer(GraphicsDevice graphicsDevice, ContentManager content, IClientLog log = null, PresentationSettings presentation = null)
+    public PristonRenderer(GraphicsDevice graphicsDevice, ContentManager content, IClientLog log = null, PresentationSettings presentation = null,
+        string cookedAssetRoot = null)
     {
         _graphicsDevice = graphicsDevice;
         _log = log ?? ConsoleClientLog.Instance;
         _presentation = presentation;
         _stateCache = new PristonRenderStateCache(graphicsDevice);
-        _textureLoader = new PristonTextureLoader(graphicsDevice, _log);
+        _textureLoader = new PristonTextureLoader(graphicsDevice, _log, cookedAssetRoot: cookedAssetRoot);
         _textureLoader.Initialize();
         _shaders = new PristonShaderLibrary(content, _log, _textureLoader.White);
         _sceneTargets = new PristonSceneTargets(graphicsDevice, content, _log);
@@ -214,6 +216,7 @@ public sealed partial class PristonRenderer : IDisposable
         _volumetricLight = settings.VolumetricLight;
         RealisticSky = settings.RealisticSky;
         CloudQuality = settings.CloudQuality;
+        _sceneScalePercent = settings.SceneScalePercent;
         _fullShadowRefresh = true;
         _multiSampleCount = settings.AntiAliasing == AntiAliasingMode.Msaa ? Math.Clamp(settings.MultiSampleCount, 2, ClientSettings.MostMultiSamples) : 0;
         _renderScale = settings.RenderScale / 100f;
@@ -542,7 +545,7 @@ public sealed partial class PristonRenderer : IDisposable
         // The depth pre-pass pays for itself: the lit pass shades each pixel once and the light tiles get depth bounds.
         var prepass = _multiSampleCount == 0 && DebugView != PristonDebugView.Overdraw;
         // Binding the scene target ends the caller's render pass, so the profiler can reset its timestamps outside one.
-        _sceneTargets.Begin(_multiSampleCount, temporal, prepass, _renderScale);
+        _sceneTargets.Begin(_multiSampleCount,temporal,prepass,scalePercent: _sceneScalePercent,scale: _renderScale);
         Profiler.BeginFrame();
         Profiler.Begin(RenderSection.Frame);
         EnsureBatchLists();
@@ -930,6 +933,8 @@ public sealed partial class PristonRenderer : IDisposable
 
     // Samples of the HDR scene target as created (0 without MSAA).
     public int EffectiveMultiSampleCount => _sceneTargets.EffectiveMultiSampleCount;
+    public int SceneWidth => _sceneTargets.Width;
+    public int SceneHeight => _sceneTargets.Height;
 
     private int _maxLocalLights = PristonShaderLibrary.MaxLocalLightCount;
     // The gameplay colour add (hover and target highlight) becomes a rim of this strength rather than added light.

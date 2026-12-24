@@ -12,8 +12,9 @@ public static class HudSidePanel
     private const int DesignX = 539;
     private const int DesignY = 155;
 
-    public static Point Origin(HudLayout layout, int slideMove = HudSlide.Full) =>
-        new(layout.Width - (HudLayout.DesignWidth - DesignX) * Math.Clamp(slideMove, 0, HudSlide.Full) / HudSlide.Full, DesignY + layout.BottomOffset);
+    public static Point Origin(HudLayout layout, int slideMove = HudSlide.Full) => layout.Mobile
+        ? new Point((layout.Width - Width) / 2, (layout.Height - Height) / 2 + 4)
+        : new Point(layout.Width - (HudLayout.DesignWidth - DesignX) * Math.Clamp(slideMove, 0, HudSlide.Full) / HudSlide.Full, DesignY + layout.BottomOffset);
 
     // The panel with its title plate above it.
     public static Rectangle Bounds(Point origin) => new(origin.X, origin.Y - 8, Width, Height + 8);

@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="MonoGame.Framework">
+    <type fullname="Microsoft.Xna.Framework.Content.ContentTypeReaderManager"
+          feature="Etervale.Content.ReflectionReaders" featurevalue="false" featuredefault="true">
+      <method signature="System.Boolean ReflectionReadersEnabled()" body="stub" value="false" />
+    </type>
+  </assembly>
+</linker>

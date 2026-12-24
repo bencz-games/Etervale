@@ -24,6 +24,20 @@ if (args.Length == 4 && args[0] == "--export-field-textures")
     }
 }
 
+if (args.Length == 3 && (args[0] is "--prepare-sky-textures" or "--prepare-material-textures"))
+{
+    try
+    {
+        SkyTexturePreparation.Export(args[1], args[2], allMaterials: args[0] == "--prepare-material-textures");
+        return 0;
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+    {
+        Console.Error.WriteLine($"error preparing textures: {exception.Message}");
+        return 1;
+    }
+}
+
 // Headless inspector for PristonTale binary assets (.smd stage, .smd/.smb model, .inx index).
 // Prints the decoded structure so material/geometry/light decisions are grounded in real bytes
 // instead of assumption (see docs/rendering.md for the material and render conventions and docs/tools.md for
@@ -46,6 +60,8 @@ if (args.Length == 0 || args[0] is "-h" or "--help")
     Console.WriteLine(
         "ptdump <asset-path> [--materials] [--lights] [--objects] [--normals] [--motions] [--matbounds] [--physique] [--full]\n" +
         "ptdump --export-field-textures <asset-root> <field-id> <output-directory>\n" +
+        "ptdump --prepare-sky-textures <asset-root> <output-directory>\n" +
+        "ptdump --prepare-material-textures <asset-root> <output-directory>\n" +
         "  Inspects a PristonTale .smd (stage or model), .smb (model) or .inx (index).\n" +
         "  A .bmp/.tga path decodes the texture and prints content stats (size/alpha/grayscale%).");
     return args.Length == 0 ? 1 : 0;

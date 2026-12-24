@@ -471,6 +471,12 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
         UpdateStreaming();
         if (_camera != null && _activeField != null)
         {
+            _camera.DirectTouchControls = MobileControls;
+            if (MobileControls && CameraInputEnabled && !MovementLocked && !KeyboardCaptured)
+            {
+                _camera.ApplyMobileOrbit(MobileOrbit, frameDt);
+                _camera.ApplyMobileZoom(MobileZoom);
+            }
             UpdateCamera(gameTime);
         }
 

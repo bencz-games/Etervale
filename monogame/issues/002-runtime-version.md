@@ -27,7 +27,10 @@ change. A library from elsewhere fails late and obscurely:
   the framework was forked (changes 1–19). Version 2: compute and storage resources (issues 005, 006). Version 3:
   pipeline statistics (issue 012). Version 4: NoOverwrite uploads in place (issue 013). Version 5: the 32-bit float
   depth format (issue 014). Version 6: depth surfaces (issue 016). Version 7: the maximized state of a window (issue
-  017).
+  017). Version 8: elapsed GPU timestamp pairs (issue 022).
+  Version 9: render target multisample capabilities (issue 023). Version 10 is reserved to reject older Android runtime binaries with a different export contract.
+  Version 11: Android SDL touch, text input and drawable size exports (issue 032).
+  Version 12: Android WSI failure status from resize and begin-frame (issue 036).
 
 ## Test
 

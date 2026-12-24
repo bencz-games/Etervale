@@ -430,6 +430,16 @@ public sealed class HudSkillHud : IDisposable
         _gauge = null;
     }
 
+    internal void DrawMobileShortcut(HudPainter painter, Rectangle bounds, uint code, SkillCooldownBook cooldowns, double nowMs)
+    {
+        if (code == HudSkillBindings.BasicAttackId)
+        {
+            painter.Stretch(HudArt.SkillNormal, bounds);
+            return;
+        }
+        DrawSocket(painter, bounds, 0, code, cooldowns, nowMs);
+    }
+
     private void DrawSocket(HudPainter painter, Rectangle socket, int y, uint skillCode, SkillCooldownBook cooldowns, double nowMs)
     {
         if (skillCode is 0 or HudSkillBindings.BasicAttackId || !_buttons.TryGetValue(skillCode, out var button) || painter.Texture(button) is not { } texture)
@@ -437,7 +447,12 @@ public sealed class HudSkillHud : IDisposable
             return;
         }
 
-        var bounds = new Rectangle(socket.X + (socket.Width - 40) / 2, socket.Y + y + (socket.Height - 40) / 2, 40, 40);
+        var size = Math.Min(40, Math.Min(socket.Width, socket.Height));
+        if (size <= 0)
+        {
+            return;
+        }
+        var bounds = new Rectangle(socket.X + (socket.Width - size) / 2, socket.Y + y + (socket.Height - size) / 2, size, size);
         painter.Image(texture, bounds);
         var fraction = cooldowns?.Fraction(skillCode, nowMs) ?? 0f;
         if (fraction <= 0f)
@@ -450,7 +465,11 @@ public sealed class HudSkillHud : IDisposable
         painter.ColorBox(new Rectangle(bounds.X, bounds.Y, bounds.Width, shade), 0, 0, 0, 160);
         painter.ColorBox(new Rectangle(bounds.X, bounds.Y + shade - 1, bounds.Width, 1), 255, 220, 120, 200);
         var seconds = (int)Math.Ceiling(cooldowns.RemainingMs(skillCode, nowMs) / 1000d);
-        painter.TextCentered(_seconds[Math.Clamp(seconds, 0, _seconds.Length - 1)], bounds.X, bounds.Right, bounds.Y + 13, new Color(255, 240, 200));
+        if (size >= 24)
+        {
+            painter.TextCentered(_seconds[Math.Clamp(seconds, 0, _seconds.Length - 1)], bounds.X, bounds.Right,
+                bounds.Y + Math.Max(0, (size - HudPainter.LineHeight) / 2 + 1), new Color(255, 240, 200));
+        }
     }
 
     private string Icon(uint code)

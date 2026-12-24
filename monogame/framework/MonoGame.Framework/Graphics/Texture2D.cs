@@ -847,7 +847,20 @@ namespace Microsoft.Xna.Framework.Graphics
                 int checkedWidth = roundedWidth;
                 int checkedHeight = roundedHeight;
 
-                if (PlatformInfo.GraphicsBackend == GraphicsBackend.OpenGL)
+                // Etervale fork (issue 038): Vulkan copies use real texel extents at image edges,
+                // while buffer sizes still include the complete compressed blocks.
+                if (PlatformInfo.GraphicsBackend == GraphicsBackend.Vulkan)
+                {
+                    if (checkedRect.X % blockWidth != 0 || checkedRect.Y % blockHeight != 0
+                        || (checkedRect.Width % blockWidth != 0 && checkedRect.Right != textureBounds.Right)
+                        || (checkedRect.Height % blockHeight != 0 && checkedRect.Bottom != textureBounds.Bottom))
+                    {
+                        throw new ArgumentException("Compressed Vulkan texture regions must be block-aligned except at image edges.", "rect");
+                    }
+                    checkedWidth = checkedRect.Width;
+                    checkedHeight = checkedRect.Height;
+                }
+                else if (PlatformInfo.GraphicsBackend == GraphicsBackend.OpenGL)
                 {
                     // OpenGL only: The last two mip levels require the width and height to be
                     // passed as 2x2 and 1x1, but there needs to be enough data passed to occupy
@@ -878,7 +891,8 @@ namespace Microsoft.Xna.Framework.Graphics
                 }
                 else
                 {
-                    dataByteSize = roundedWidth * roundedHeight * fSize / (blockWidth * blockHeight);
+                    // Etervale fork (issue 038): count blocks before multiplying, avoiding a texel-size intermediate.
+                    dataByteSize = checked((roundedWidth / blockWidth) * (roundedHeight / blockHeight) * fSize);
                 }
             }
             else

@@ -58,6 +58,11 @@ sources are in [shaders.md](shaders.md); option fields in [client-settings.md](c
 
 ## MonoGame fork
 
+The Native fork can query BC and ASTC 4x4 sampled-image support via `GraphicsDevice.SupportsCompressedTexture2D`.
+The query includes the requested dimensions, levels, layers, enabled feature and sampled/transfer image usage.
+ASTC 4x4 linear and sRGB are separate formats; see [issue 038](../monogame/issues/038-compressed-texture-support.md).
+The material cooker and game loader still use lossless RGBA8 DDS; compressed assets are not enabled by this API alone.
+
 The client runs MonoGame's Native platform on Vulkan through the fork in `monogame/` (framework from source, native
 runtime `mgruntime`, SM 6 effect processor); see [monogame/README.md](../monogame/README.md). Engine3D references
 `monogame/framework/MonoGame.Framework/MonoGame.Framework.Native.csproj`. Engine3D relies on fork features: compute
@@ -87,6 +92,11 @@ float targets. Display limits of the platform (primary monitor only, desktop ref
 - `ResetTemporalState()` after camera cuts and teleports: drops TAA history and snaps exposure.
 
 ## Original and glTF formats
+
+The engine builds [SharpGLTF.Core 1.0.7](../ThirdParty/SharpGLTF.Core/README.md) from source so the same glTF reader
+works with desktop and Android full trimming. Unknown JSON extensions keep their DOM; KTX2 headers use explicit
+little-endian fields and validation diagnostics use the typed schema indexes. The desktop exporter continues to
+reference SharpGLTF.Toolkit 1.0.7; the Core assembly retains its public strong-name identity.
 
 Described in Etervale's terms; the readers of the original formats keep every field, including padding, for round-trip
 checks.
@@ -253,9 +263,11 @@ and lamps at full.
 | Post | bloom pyramid (6 levels from half resolution), 8-bit LDR target for FXAA/SMAA, SMAA edges/weights | |
 
 The caller's targets and viewport are captured in `PristonSceneTargets.Begin` and restored by `Compose`, so a scene can
-render into the back buffer or any 8-bit target (portraits, captures). `PristonBoundTargets` saves and restores them,
-and also does so for the fog's sky capture and the target portrait, without allocating: the device copies exactly as
-many bindings as are bound (a Debug build asserts it), so it keeps one array for every count.
+render into the back buffer or any 8-bit target (portraits, captures). `sceneScalePercent` scales the HDR targets and
+scene viewport only for a full back-buffer caller. The sky, pre-pass, motion and effects share that viewport; post
+composition restores the output viewport, keeping HUD and pointer coordinates at the surface size. Off-screen and
+partial-viewport callers retain their sizes. `PristonBoundTargets` saves and restores bindings without allocating:
+the device copies exactly as many bindings as are bound, so it keeps one array for every count.
 
 ## Light model
 
@@ -528,11 +540,18 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   history; the jitter keeps its eight samples (a longer sequence moved the sky more from frame to frame). The scene's
   surfaces read their textures with a LOD bias of log2 of the scale
   (`FRAME_CONSTANTS` `MipBias`); the shadow casters and the sky's capture and environment faces, whose resolution is
-  not the scene's, read them without it. The hover outline is measured in output pixels.
+  not the scene's, read them without it. The hover outline is measured in output pixels. The temporal `renderScale` takes priority over `sceneScalePercent`
+when TAA is enabled, the viewport covers its target and `renderScale`
+is below 100%. Otherwise, full back-buffer rendering can use
+`sceneScalePercent`, preserving the mobile resolution policy.
+The output resolution is tracked separately from the scene resolution.
+
 - **Draw order:** a material's state sort key holds 16 bits of an FNV-1a hash of its base texture's name past the
   loader's absolute folder, folded to lower case, so batches tied in state and depth draw in one order on every install
   and in every process (an object's own hash code depends on what else the process allocated).
-- **MSAA:** scene target multisampled (2-4), the back buffer never.
+- **MSAA:** scene target requests 2-4 samples, negotiated against HDR colour
+  and depth support; zero means single-sampled.
+  The back buffer is never multisampled.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.
 
 ## Diagnostics
@@ -541,9 +560,12 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
   changes, dynamic upload bytes, sun shadow update, lamp shadow cube maps redrawn (`L` in the title), shadow draw
   calls. Shown in the window title (`Ctrl+F3`).
 - `Profiler` (`PristonFrameProfiler`): CPU time per `RenderSection`; GPU time from Vulkan timestamps after
-  `EnableGpuTimers` (benchmark only), read back 4 frames later without waiting.
+  `EnableGpuTimers` (benchmark only), read back 4 frames later without waiting. Elapsed timestamps account for
+  the graphics queue's counter width; unsupported queues leave GPU timers unavailable.
 - `LastStreamingStats`: per `StreamingStep` count, total and worst main-thread milliseconds and bytes of the last stage
-  upload (`[Stream] upload steps` log line).
+  upload (`[Stream] upload steps` log line). The same line includes the renderer's retained legacy texture count,
+  RGBA mip payload bytes and missing-texture fallback entries. It excludes prepared CPU buffers, other loaders,
+  render targets and driver allocations; compare with device memory samples instead of treating it as total GPU memory.
 - `--benchmark-render <assets> <content> <report.json> <fieldId> <settings.json> [seconds runs hour orbit [distance
   [pitch [focusX focusZ [yaw]]]]]` in the regression runner writes frame/update/draw/present times, `CpuSectionsMs`,
   `GpuSectionsMs`, `StreamingUploadSteps` and a `<report>.png` capture ([testing.md](testing.md)).
@@ -596,6 +618,29 @@ so Ricarten's town draws the sky only where it shows. The domes' sky target and 
 - Texture cache keys include the full directory: the same file name in two directories is two textures.
 - A tool that renders every frame into a new 1920x1080 render target (created and disposed each frame) loses the
   Vulkan device after a few hundred frames; keep one target and reuse it, as `WeatherCaptureProbe` does.
+
+## Offline material texture preparation
+
+The legacy material texture loaders for the sky, opening, character selection, world and VFX optionally read `assets/cooked/etervale-material-v1/<key>.dds` with a `.dds.sha256` companion.
+The key includes the preparation profile, source extension and SHA-256, opacity request flag and the distinct resolved
+mask's extension and SHA-256. The profile is versioned whenever source decoding, opacity or mip rules change. The
+DDS must contain a complete tightly packed classic RGBA8 mip chain with matching payload length and checksum.
+ASTC 4x4 LDR can instead be stored in a restricted little-endian KTX 1 file `<key>.ktx` with `.ktx.sha256`:
+2D, one face, no arrays or metadata, full mip chain and exact block lengths. The loader prefers ASTC only if the
+Native capability query accepts the requested dimensions, levels and color format. The same encoded values are
+sampled as UNORM for display-referred materials and sRGB for scene materials. Unsupported or corrupt ASTC falls
+back to DDS, then the original source. Both formats use the existing GPU-thread upload path. The source files remain necessary for identity
+and fallback. Missing, stale, invalid or unsupported cooked data falls back to the original preparation. UI, HUD atlas, icon, glTF and generated textures retain their own paths. The `[Cooked] sky` log reports hits, misses and
+rejected files next to the existing `[Sky]` timing and texture payload size. `[Stream]` reports cumulative `cooked_hits`,
+`cooked_misses` and `cooked_rejected` for the renderer's loader. `[Cooked] world` records the same cache and cook counters
+once after the initial field and local player are added; it does not depend on a subsequent streaming publication.
+It also counts cached ASTC textures and their compressed mip payload (`astc_textures`, `astc_texture_bytes`).
+It describes the world renderer's cache at that point, not all later actors, UI textures or driver allocations.
+Each loader checks for the profile at creation; no
+textures are loaded merely because they have been cooked. Disable the optional cache by moving the profile directory
+outside the asset root before starting the game. The existing DDS writer
+receives exact precomputed pixels from [AssetDump](tools.md); DDS produced for Summit's own material/DIB profiles
+is not accepted. ASTC hits are reported as `astc_hits` and `cooked_astc_hits`; texture byte estimates count compressed blocks. No memory budget or GPU lifetime changes are made by this path.
 
 ## Related
 

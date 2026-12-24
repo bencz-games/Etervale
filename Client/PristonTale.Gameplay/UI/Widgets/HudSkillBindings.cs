@@ -22,6 +22,50 @@ public sealed class HudSkillBindings
     private bool _boundDuringPress;
 
     // The saved record restores both sockets from the selected skill, which is 0 (the normal attack) until a skill is chosen.
+    private uint _mobileChoiceId;
+    private SkillMouseUse _mobileChoiceSide;
+    public bool MobileSkillRight { get; private set; } = true;
+    internal uint MobileChoiceId => _mobileChoiceId;
+
+    internal void ClearMobileChoice()
+    {
+        _mobileChoiceId = 0;
+        _mobileChoiceSide = SkillMouseUse.None;
+    }
+
+    internal bool TryAssignMobileShortcut(int index) => _mobileChoiceId != 0 && Assign(index, _mobileChoiceId, _mobileChoiceSide);
+
+    internal HudSkillShortcut MobileShortcut(int index)
+    {
+        var slot = Shortcut(index);
+        return CanSelect(slot.SkillId, slot.Side) ? slot : default;
+    }
+
+    internal bool ActivateMobileShortcut(int index)
+    {
+        if ((uint)index >= ShortcutCount)
+        {
+            return false;
+        }
+        var slot = MobileShortcut(index);
+        if (!Select(slot.SkillId, slot.Side))
+        {
+            return false;
+        }
+        MobileSkillRight = slot.Side == SkillMouseUse.Right;
+        return true;
+    }
+
+    internal bool ActivateMobileSocket(bool right)
+    {
+        var side = right ? SkillMouseUse.Right : SkillMouseUse.Left;
+        if (!CanSelect(right ? RightSkillId : LeftSkillId, side))
+        {
+            return false;
+        }
+        MobileSkillRight = right;
+        return true;
+    }
     public uint LeftSkillId { get; private set; } = BasicAttackId;
     public uint RightSkillId { get; private set; } = BasicAttackId;
     public HudSkillChoice Left => _choices.GetValueOrDefault(LeftSkillId);
@@ -102,10 +146,14 @@ public sealed class HudSkillBindings
         return true;
     }
 
-    public void Update(KeyboardState keyboard, MouseState mouse, uint hoveredSkill)
+    public void Update(KeyboardState keyboard, MouseState mouse, uint hoveredSkill, bool mobileSkillTouch = false)
     {
         if (mouse.LeftButton == ButtonState.Pressed && _previousMouse.LeftButton == ButtonState.Released)
         {
+            if (mobileSkillTouch && hoveredSkill != 0)
+            {
+                ClearMobileChoice();
+            }
             BeginPress(hoveredSkill, SkillMouseUse.Left);
         }
         else if (mouse.RightButton == ButtonState.Pressed && _previousMouse.RightButton == ButtonState.Released)
@@ -140,7 +188,9 @@ public sealed class HudSkillBindings
         var released = _pressedSide == SkillMouseUse.Left ? mouse.LeftButton == ButtonState.Released : mouse.RightButton == ButtonState.Released;
         if (_pressedSkill != 0 && released)
         {
-            if (!_boundDuringPress && hoveredSkill == _pressedSkill && !Select(_pressedSkill, _pressedSide)
+            if (!_boundDuringPress && hoveredSkill == _pressedSkill && !(mobileSkillTouch && _pressedSide == SkillMouseUse.Left
+                    ? SelectMobileSkill(_pressedSkill)
+                    : Select(_pressedSkill, _pressedSide))
                 && _choices.TryGetValue(_pressedSkill, out var refused))
             {
                 Refusal = ClientText.Format(refused.MouseUse == SkillMouseUse.Left ? "SkillWindow.OnlyLeft" : "SkillWindow.OnlyRight", refused.Name);
@@ -153,6 +203,19 @@ public sealed class HudSkillBindings
 
         _previousKeys = keyboard;
         _previousMouse = mouse;
+    }
+
+    internal bool SelectMobileSkill(uint skillId)
+    {
+        var side = CanSelect(skillId, SkillMouseUse.Right) ? SkillMouseUse.Right : SkillMouseUse.Left;
+        if (!Select(skillId, side))
+        {
+            return false;
+        }
+        MobileSkillRight = side == SkillMouseUse.Right;
+        _mobileChoiceId = skillId;
+        _mobileChoiceSide = side;
+        return true;
     }
 
     private void BeginPress(uint skillId, SkillMouseUse side)

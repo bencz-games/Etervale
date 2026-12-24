@@ -44,7 +44,7 @@ layouts live in [protocol.md](protocol.md).
 | `Application/README.md` | Placeholder rule: server-only orchestration goes here; use cases stay in `Shared/PristonTale.Application`. |
 | `appsettings.json` | Logging level, PostgreSQL connection string, `Database:Provider` and `Database:SqlitePath`. |
 
-The project uses `Microsoft.NET.Sdk.Web` for its hosting defaults and exposes internals to `PristonTale.Tests`.
+The project uses `Microsoft.NET.Sdk` with `Microsoft.Extensions.Hosting` and exposes internals to `PristonTale.Tests`.
 
 ## Startup sequence
 
@@ -57,13 +57,13 @@ registration order. An exception from any `StartAsync` stops the host before the
 | 1 | `DatabaseMigrationService` | Applies pending FluentMigrator migrations of the chosen provider. | The database cannot be opened or migrated. |
 | 2 | `CharacterSaveService` | Stores the character save journal a previous run left (`save-journal/` beside the executable), then starts the background character store. | Never; a journal storage refuses is retried every 5 s, holding the start, because a player must not load a character older than its journaled capture. |
 | 3 | `GameLogService` | Runs the item transfer writer; once the host has started (so the server name comes from the settings table and pruning does not hold the start) logs the start, then stores the currency sinks every `Logs:CurrencyMinutes` and prunes the game logs once a day; on stop stores the last currency and the stop. | Never; a failed log write is reported and the game goes on. |
-| 4 | `WorldDataLoadService` | Loads items, monsters, NPCs, field spawns and motion timings from the database. | Repository errors only. An empty, un-imported database loads zero rows and starts an empty world. |
+| 4 | `WorldDataLoadService` | Loads items, monsters, NPCs, field spawns and motion timings from the database. | Repository errors, or a missing item or field-spawn catalog when `Assets:RequireImportedCatalog=true`. Otherwise an empty database is allowed. |
 | 5 | `FieldTerrainLoadService` | Loads the collision of all 43 fields of `WorldCatalog.AllFields` (the quest arena included) (`FieldDef.StageSmd`). | No assets directory, or any stage missing or unreadable, unless `Assets:AllowMissingTerrain=true`. |
 | 6 | `WorldTickService` | Starts the 20 Hz tick loop. | Never; a throwing tick is logged and the loop continues. |
 | 7 | `ServerSettingsService` | Adds the missing `server_settings` rows with their defaults, reads the table and applies it on the tick, then reads it again every `server.settings_reload_minutes`. | The table cannot be read at start; later failures keep the settings in force. |
 | 8 | `ClanService` | Loads the clans before the game server opens, then dissolves the clans past their deadline and forgets unanswered invitations once a minute ([application.md](application.md#clans)). | Never; a failed load leaves the clans unavailable. |
 | 9 | `CastleService` | Loads Bless Castle, then ticks its schedule, siege clock and fountain every second with the settings in force ([application.md](application.md#bless-castle)). | Never; a failed load leaves the castle unavailable. |
-| 10 | `GameTcpServer` | Loads the TLS certificate, binds `[::]:<Network:Port>` (10009) dual-stack, backlog 512, and accepts. | The port is in use (the host stops). |
+| 10 | `GameTcpServer` | Loads the TLS certificate, binds `Network:BindAddress` and `Network:Port` (default `[::]:10009` dual-stack), backlog 512, and accepts. | Invalid bind address or port, or the port is in use (the host stops). |
 | 11 | `QuestUpkeepService` | Applies the quest work the tick queues (quest drops, quest weapon growth and expiry) and queues the character for storage. | Never; a failed upkeep is logged and retried on the field's next check. |
 | 12 | `StarterGiftService` | Gives the starter gifts the tick finds due ([application.md](application.md#starter-gifts)). | Never; a failed gift is logged and offered again after the interval. |
 | 13 | `BellatraService` | Pays the Bellatra prizes the tick owes ([application.md](application.md#bellatra)). | Never; a failed prize is logged and the player told. |
@@ -145,11 +145,13 @@ that limit; negative values stop startup. The game settings live in the database
 | `Database:SaveJournalPath` | `save-journal` | `CharacterSaveService` | Directory of the save journal, relative to the executable. |
 | `Assets:Root` | auto-detected `assets` | `FieldTerrainLoadService` | Directory holding the original asset tree with the field stages. |
 | `Assets:AllowMissingTerrain` | `false` | `FieldTerrainLoadService` | Start without an assets directory or with missing/unreadable stages. |
+| `Assets:RequireImportedCatalog` | `false` | `WorldDataLoadService` | Refuse startup when the item or field-spawn catalog is empty. |
 | `World:MaxPendingCommandsPerPlayer` | 16 | `WorldServerOptions` | Commands one player may have waiting for the tick; at least 1. The queue holds 4096 players' default quota. |
 | `Logs:CurrencyMinutes` | 10 | `GameLogOptions` | Period of the currency sink rows, 1 to 1440. |
 | `Logs:RetentionDays` | 180 | `GameLogOptions` | Game log rows older than this are deleted once a day; 0 keeps them, negative stops startup. |
 | `World:CheckpointSeconds` | 60 | `WorldServerOptions` | Every playing character is captured for storage once per this many seconds; at least 1. |
 | `Network:Port` | 10009 | `GameTcpServer` | TCP game port, 0 to 65535; 0 binds a free port (in-process tests read it from `GameTcpServer.BoundPort`). The client always connects to 10009. |
+| `Network:BindAddress` | `::` | `GameTcpServer` | Literal IP address. `::` is dual-stack; `127.0.0.1` restricts IPv4 connections to this machine; `0.0.0.0` listens on all IPv4 interfaces. |
 | `Network:Certificate:Path` | `data/server-certificate.pfx` | `ServerCertificate` | TLS certificate (PKCS#12); relative paths resolve from the solution root. Created self-signed when missing. |
 | `Network:Certificate:Password` | none | `ServerCertificate` | Password of the PKCS#12 file. |
 | `Network:HandshakeTimeoutSeconds` | 10 | `NetworkLimits` | Deadline of the TLS handshake of an accepted socket; at least 1. |

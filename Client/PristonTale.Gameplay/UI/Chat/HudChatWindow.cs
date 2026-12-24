@@ -107,7 +107,7 @@ public sealed class HudChatWindow
         Open && (Box(layout, side).Contains(pointer) || InputBox(layout, side).Contains(pointer)) || Toggle(layout, side).Contains(pointer);
 
     // Tabs, the notice button, the toggle and a whisper line; true when the click belonged to the chat.
-    public bool Click(HudLayout layout, Point pointer, bool side)
+    public bool Click(HudLayout layout, Point pointer, bool side, bool focusInput = false)
     {
         if (Toggle(layout, side).Contains(pointer))
         {
@@ -141,6 +141,12 @@ public sealed class HudChatWindow
                 NoticeMode = (NoticeMode + 1) % 3;
                 return true;
             }
+        }
+
+        if (focusInput && InputBox(layout, side).Contains(pointer))
+        {
+            OpenInput();
+            return true;
         }
 
         foreach (var (bounds, entry) in _drawnLines)

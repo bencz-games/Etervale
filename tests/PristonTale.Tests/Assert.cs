@@ -5,7 +5,7 @@ internal sealed class AssertionException(string message) : Exception(message);
 
 internal static class Assert
 {
-    public static void True(bool condition, string message)
+    public static void True([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string message)
     {
         if (!condition)
         {

@@ -1,0 +1,317 @@
+diff --git a/SourceCode/tools/README_TEXTURE_COOKER_DDS.md b/SourceCode/tools/README_TEXTURE_COOKER_DDS.md
+--- a/SourceCode/tools/README_TEXTURE_COOKER_DDS.md
++++ b/SourceCode/tools/README_TEXTURE_COOKER_DDS.md
+@@ -5,6 +5,23 @@
+ worker first probes `cooked\\material\\field\\foo\\ground.png.dds`. The
+ DIB inventory loader probes `cooked\\dib\\image\\Sinimage\\Items\\...bmp.dds`.
+ If no compatible cooked artifact exists, the original source path is loaded exactly as before. A cooked file older than its source is treated as stale and ignored.
++
++## Etervale prepared material profile
++
++The Etervale AssetDump tool exports `ETERVALE_PREPARED_RGBA_V1` manifests and tightly packed RGBA8 mip payloads.
++Encode an isolated prepared bundle using the existing DDS writer:
++
++```bash
++python3 cook_textures_dds.py --etervale-prepared /path/prepared/manifest.json --output /path/cooked --dry-run
++python3 cook_textures_dds.py --etervale-prepared /path/prepared/manifest.json --output /path/cooked
++```
++
++This explicit mode validates the manifest, complete mip chain, payload size and SHA-256 before writing
++`etervale-material-v1/<key>.dds`, its `.sha256` companion and a variant-keyed profile manifest.
++It does not decode original images, apply Summit color keys, change the existing MATERIAL/DIB profiles or
++write to the client asset tree. The Etervale preparation owns its opacity and mip rules; the DDS writer
++preserves those bytes exactly. The Etervale reader separately validates source identity and DDS integrity.
++The ordinary BGRA DDS header and default Summit cooking behavior remain unchanged.
+ 
+ ## Runtime behavior
+ 
+diff --git a/SourceCode/tools/cook_textures_dds.py b/SourceCode/tools/cook_textures_dds.py
+--- a/SourceCode/tools/cook_textures_dds.py
++++ b/SourceCode/tools/cook_textures_dds.py
+@@ -26,26 +26,32 @@
+     return bytes(header)
+ 
+ 
+-def make_argb8888_dds_header(width: int, height: int) -> bytes:
++def make_argb8888_dds_header(width: int, height: int, mip_count: int = 1, *, rgba_order: bool = False) -> bytes:
+     pitch = width * 4
+     flags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT | DDSD_PITCH
++    caps = DDSCAPS_TEXTURE
++    if mip_count > 1:
++        flags |= DDSD_MIPMAPCOUNT
++        caps |= DDSCAPS_COMPLEX | DDSCAPS_MIPMAP
++
+     header = bytearray()
+     header += DDS_MAGIC
+-    header += struct.pack("<7I", 124, flags, height, width, pitch, 0, 1)
++    header += struct.pack("<7I", 124, flags, height, width, pitch, 0, mip_count)
+     header += struct.pack("<11I", *((0,) * 11))
+-    # Classic DDS A8R8G8B8. On little-endian hosts the byte payload is BGRA.
++    # Summit defaults to BGRA. Etervale prepared pixels are already RGBA.
++    red, blue = (0x000000FF, 0x00FF0000) if rgba_order else (0x00FF0000, 0x000000FF)
+     header += struct.pack(
+         "<8I",
+         32,
+         DDPF_RGB | DDPF_ALPHAPIXELS,
+         0,
+         32,
+-        0x00FF0000,
++        red,
+         0x0000FF00,
+-        0x000000FF,
++        blue,
+         0xFF000000,
+     )
+-    header += struct.pack("<5I", DDSCAPS_TEXTURE, 0, 0, 0, 0)
++    header += struct.pack("<5I", caps, 0, 0, 0, 0)
+     if len(header) != 128:
+         raise AssertionError(f"invalid A8R8G8B8 DDS header size: {len(header)}")
+     return bytes(header)
+@@ -68,6 +74,7 @@
+ def parse_args() -> argparse.Namespace:
+     parser = argparse.ArgumentParser(description="Cook Summit textures to DDS for AssetStreamingV3")
+     parser.add_argument("--input", default=".", help="client asset root (default: current directory)")
++    parser.add_argument("--etervale-prepared", metavar="MANIFEST", help="encode Etervale precomputed RGBA mip chains without applying Summit color keys")
+     parser.add_argument("--output", default=None, help="cooked root (default: <input>/cooked)")
+     parser.add_argument(
+         "--min-rgba-mib",
+@@ -81,6 +88,19 @@
+ 
+ def main() -> int:
+     args = parse_args()
++    if args.etervale_prepared:
++        from etervale_prepared import cook_prepared
++
++        if not args.output:
++            print("ERROR --etervale-prepared requires an explicit --output", file=sys.stderr)
++            return 2
++        try:
++            return cook_prepared(Path(args.etervale_prepared), Path(args.output), make_argb8888_dds_header,
++                                 sha256_file, dry_run=args.dry_run)
++        except (OSError, ValueError) as exc:
++            print(f"ERROR Etervale prepared cook: {exc}", file=sys.stderr)
++            return 1
++
+     source_root = Path(args.input).resolve()
+     output_root = Path(args.output).resolve() if args.output else source_root / "cooked"
+     manifest_path = Path(args.manifest).resolve() if args.manifest else output_root / "manifest.json"
+diff --git a/SourceCode/tools/etervale_prepared.py b/SourceCode/tools/etervale_prepared.py
+new file mode 100644
+--- /dev/null
++++ b/SourceCode/tools/etervale_prepared.py
+@@ -0,0 +1,130 @@
++"""Encode Etervale's authoritative prepared pixels with the existing DDS writer."""
++from __future__ import annotations
++
++import hashlib
++import json
++from pathlib import Path, PurePosixPath
++import re
++import tempfile
++
++PROFILE = "etervale-material-v1"
++PREPARED_FORMAT = "ETERVALE_PREPARED_RGBA_V1"
++COOKED_FORMAT = "ETERVALE_TEXTURE_COOK_MANIFEST_V1"
++HASH = re.compile(r"[0-9a-f]{64}")
++CHUNK = 1024 * 1024
++
++
++def mip_shape(width: int, height: int) -> tuple[int, int]:
++    count, size = 0, 0
++    while True:
++        count += 1
++        size += width * height * 4
++        if width == height == 1:
++            return count, size
++        width, height = max(1, width // 2), max(1, height // 2)
++
++
++def checked_entries(manifest_path: Path, sha256_file):
++    data = json.loads(manifest_path.read_text(encoding="utf-8"))
++    if not isinstance(data, dict) or data.get("format") != PREPARED_FORMAT or data.get("profile") != PROFILE:
++        raise ValueError("unsupported prepared manifest")
++    rows = data.get("entries")
++    if not isinstance(rows, list) or not rows:
++        raise ValueError("no prepared texture entries")
++    seen = set()
++    for row in rows:
++        if not isinstance(row, dict):
++            raise ValueError("invalid prepared entry")
++        for name in ("key", "source_sha256", "prepared_sha256"):
++            if not isinstance(row.get(name), str) or not HASH.fullmatch(row[name]):
++                raise ValueError(f"invalid {name}")
++        key = row["key"]
++        if key in seen:
++            raise ValueError(f"duplicate prepared variant {key}")
++        seen.add(key)
++        source = row.get("source")
++        if not isinstance(source, str) or not source or "\\" in source or ":" in source:
++            raise ValueError("invalid source path")
++        logical = PurePosixPath(source)
++        if logical.is_absolute() or ".." in logical.parts:
++            raise ValueError("source path is outside the asset root")
++        width, height, mips = (row.get(name) for name in ("width", "height", "mip_count"))
++        if any(type(value) is not int for value in (width, height, mips)):
++            raise ValueError("invalid dimensions or mip count")
++        if not (0 < width <= 8192 and 0 < height <= 8192 and width * height <= 64_000_000):
++            raise ValueError("dimensions outside the Etervale DDS contract")
++        count, size = mip_shape(width, height)
++        raw = manifest_path.parent / f"{key}.rgba"
++        if mips != count or raw.stat().st_size != size or sha256_file(raw) != row["prepared_sha256"]:
++            raise ValueError(f"incomplete or corrupt prepared payload {key}")
++        yield row, raw
++
++
++def atomic_text(path: Path, text: str) -> None:
++    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
++        tmp = Path(handle.name)
++        try:
++            handle.write(text)
++        except BaseException:
++            handle.close()
++            tmp.unlink(missing_ok=True)
++            raise
++    try:
++        tmp.replace(path)
++    finally:
++        tmp.unlink(missing_ok=True)
++
++
++def cook_prepared(manifest_path: Path, output_root: Path, make_header, sha256_file, *, dry_run: bool = False) -> int:
++    manifest_path = manifest_path.resolve(strict=True)
++    output = output_root.resolve() / PROFILE
++    if output.is_relative_to(manifest_path.parent) or manifest_path.parent.is_relative_to(output):
++        raise ValueError("keep the prepared input and cooked output separate")
++    # Validate all inputs before publishing any DDS. The caller selected the isolated output root.
++    entries = list(checked_entries(manifest_path, sha256_file))
++    if dry_run:
++        print(f"ETERVALE PREPARED VALIDATED entries={len(entries)}; no files written")
++        return 0
++
++    output.mkdir(parents=True, exist_ok=True)
++    rows = []
++    for row, raw in entries:
++        key = row["key"]
++        target = output / f"{key}.dds"
++        header = make_header(row["width"], row["height"], row["mip_count"], rgba_order=True)
++        expected = hashlib.sha256(header)
++        payload_hash = hashlib.sha256()
++        with raw.open("rb") as source:
++            for block in iter(lambda: source.read(CHUNK), b""):
++                expected.update(block)
++                payload_hash.update(block)
++        if payload_hash.hexdigest() != row["prepared_sha256"]:
++            raise ValueError(f"prepared input changed during cook {key}")
++        expected = expected.hexdigest()
++        status = "up-to-date"
++        if not target.is_file() or sha256_file(target) != expected:
++            with tempfile.NamedTemporaryFile(dir=output, delete=False) as handle:
++                tmp = Path(handle.name)
++                try:
++                    handle.write(header)
++                    with raw.open("rb") as source:
++                        for block in iter(lambda: source.read(CHUNK), b""):
++                            handle.write(block)
++                except BaseException:
++                    handle.close()
++                    tmp.unlink(missing_ok=True)
++                    raise
++            try:
++                if sha256_file(tmp) != expected or sha256_file(raw) != row["prepared_sha256"]:
++                    raise ValueError(f"prepared input changed during cook {key}")
++                tmp.replace(target)
++            finally:
++                tmp.unlink(missing_ok=True)
++            status = "cooked"
++        atomic_text(target.with_suffix(".dds.sha256"), expected + "\n")
++        rows.append(dict(row, cooked=f"{PROFILE}/{target.name}", cooked_sha256=expected,
++                         format="RGBA8", cook_profile=PROFILE, profile_revision=1, status=status))
++    atomic_text(output / "manifest.json", json.dumps({"format": COOKED_FORMAT, "profile": PROFILE,
++                "version": 1, "entries": rows}, ensure_ascii=False, indent=2) + "\n")
++    print(f"ETERVALE COOK entries={len(rows)} cooked={sum(row['status'] == 'cooked' for row in rows)} output={output}")
++    return 0
+diff --git a/SourceCode/tools/test_etervale_prepared.py b/SourceCode/tools/test_etervale_prepared.py
+new file mode 100644
+--- /dev/null
++++ b/SourceCode/tools/test_etervale_prepared.py
+@@ -0,0 +1,80 @@
++import hashlib
++import json
++from pathlib import Path
++import struct
++import tempfile
++import unittest
++
++from cook_textures_dds import make_argb8888_dds_header, sha256_file
++from etervale_prepared import PROFILE, PREPARED_FORMAT, cook_prepared
++
++
++class PreparedCookTests(unittest.TestCase):
++    def setUp(self):
++        self.temp = tempfile.TemporaryDirectory()
++        self.root = Path(self.temp.name)
++        self.prepared = self.root / "prepared"
++        self.prepared.mkdir()
++        self.output = self.root / "cooked"
++        self.key = "a" * 64
++        self.payload = bytes(range(28))  # 3x2 plus 1x1 mip
++        self.raw = self.prepared / f"{self.key}.rgba"
++        self.raw.write_bytes(self.payload)
++        self.manifest = self.prepared / "manifest.json"
++        self.row = {"key": self.key, "source": "Effect/Sky/example.tga", "source_sha256": "b" * 64,
++                    "width": 3, "height": 2, "mip_count": 2,
++                    "prepared_sha256": hashlib.sha256(self.payload).hexdigest()}
++        self.write_rows([self.row])
++
++    def tearDown(self):
++        self.temp.cleanup()
++
++    def write_rows(self, rows):
++        self.manifest.write_text(json.dumps({"format": PREPARED_FORMAT, "profile": PROFILE, "entries": rows}), encoding="utf-8")
++
++    def cook(self, **kwargs):
++        return cook_prepared(self.manifest, self.output, make_argb8888_dds_header, sha256_file, **kwargs)
++
++    def test_default_summit_bgra_header_unchanged(self):
++        header = make_argb8888_dds_header(3, 2)
++        self.assertEqual(struct.unpack_from("<I", header, 8)[0], 0x100F)
++        self.assertEqual(struct.unpack_from("<I", header, 28)[0], 1)
++        self.assertEqual(struct.unpack_from("<4I", header, 92), (0xFF0000, 0xFF00, 0xFF, 0xFF000000))
++
++    def test_full_chain_exact_and_incremental(self):
++        self.assertEqual(self.cook(), 0)
++        target = self.output / PROFILE / f"{self.key}.dds"
++        content = target.read_bytes()
++        self.assertEqual(content[128:], self.payload)
++        self.assertEqual(struct.unpack_from("<I", content, 8)[0], 0x2100F)
++        self.assertEqual(struct.unpack_from("<I", content, 28)[0], 2)
++        self.assertEqual(struct.unpack_from("<4I", content, 92), (0xFF, 0xFF00, 0xFF0000, 0xFF000000))
++        self.assertEqual(struct.unpack_from("<I", content, 108)[0], 0x401008)
++        self.assertEqual(target.with_suffix(".dds.sha256").read_text().strip(), sha256_file(target))
++        before = target.stat().st_mtime_ns
++        self.assertEqual(self.cook(), 0)
++        self.assertEqual(target.stat().st_mtime_ns, before)
++        result = json.loads((self.output / PROFILE / "manifest.json").read_text())
++        self.assertEqual(result["entries"][0]["status"], "up-to-date")
++        target.write_bytes(b"corrupt")
++        self.cook()
++        self.assertEqual(target.read_bytes(), content)
++
++    def test_dry_run_and_reject_corruption(self):
++        self.assertEqual(self.cook(dry_run=True), 0)
++        self.assertFalse(self.output.exists())
++        self.raw.write_bytes(self.payload[:-1])
++        with self.assertRaises(ValueError):
++            self.cook()
++        self.assertFalse(self.output.exists())
++
++    def test_duplicate_and_traversal_rejected(self):
++        for rows in ([self.row, self.row], [dict(self.row, source="../outside.tga")]):
++            self.write_rows(rows)
++            with self.assertRaises(ValueError):
++                self.cook()
++            self.assertFalse(self.output.exists())
++
++
++if __name__ == "__main__":
++    unittest.main()

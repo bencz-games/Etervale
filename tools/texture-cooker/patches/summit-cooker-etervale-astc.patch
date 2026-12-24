@@ -1,0 +1,244 @@
+diff --git a/SourceCode/tools/cook_textures_dds.py b/SourceCode/tools/cook_textures_dds.py
+--- a/SourceCode/tools/cook_textures_dds.py
++++ b/SourceCode/tools/cook_textures_dds.py
+@@ -845,6 +845,8 @@
+     parser = argparse.ArgumentParser(description="Cook Summit textures to DDS for AssetStreamingV3")
+     parser.add_argument("--input", default=".", help="client asset root (default: current directory)")
+     parser.add_argument("--etervale-prepared", metavar="MANIFEST", help="encode Etervale precomputed RGBA mip chains without applying Summit color keys")
++    parser.add_argument("--etervale-astcenc", metavar="EXECUTABLE", help="encode prepared mips to ASTC 4x4 KTX with Arm astcenc")
++    parser.add_argument("--etervale-astc-jobs", type=int, default=4, help="parallel texture encodes (1-8)")
+     parser.add_argument("--output", default=None, help="cooked root (default: <input>/cooked)")
+     parser.add_argument(
+         "--min-rgba-mib",
+@@ -901,6 +903,9 @@
+ 
+ def main() -> int:
+     args = parse_args()
++    if args.etervale_astcenc and not args.etervale_prepared:
++        print("ERROR --etervale-astcenc requires --etervale-prepared", file=sys.stderr)
++        return 2
+     if args.etervale_prepared:
+         from etervale_prepared import cook_prepared
+ 
+@@ -908,6 +913,11 @@
+             print("ERROR --etervale-prepared requires an explicit --output", file=sys.stderr)
+             return 2
+         try:
++            if args.etervale_astcenc:
++                from etervale_astc import cook_astc
++
++                return cook_astc(Path(args.etervale_prepared), Path(args.output), Path(args.etervale_astcenc),
++                                 sha256_file, jobs=args.etervale_astc_jobs, dry_run=args.dry_run)
+             return cook_prepared(Path(args.etervale_prepared), Path(args.output), make_argb8888_dds_header,
+                                  sha256_file, dry_run=args.dry_run)
+         except (OSError, ValueError) as exc:
+diff --git a/SourceCode/tools/etervale_astc.py b/SourceCode/tools/etervale_astc.py
+new file mode 100644
+--- /dev/null
++++ b/SourceCode/tools/etervale_astc.py
+@@ -0,0 +1,117 @@
++"""ASTC KTX encoding for the existing Etervale prepared-material cooker."""
++from concurrent.futures import ThreadPoolExecutor
++import hashlib
++import json
++from pathlib import Path
++import struct
++import subprocess
++import tempfile
++
++from PIL import Image
++from etervale_prepared import PROFILE, COOKED_FORMAT, checked_entries, atomic_text
++
++MAGIC = bytes.fromhex('ab4b5458203131bb0d0a1a0a')
++ASTC_MAGIC = bytes.fromhex('13aba15c')
++ENCODING = 'ASTC4x4-LDR-linear-medium-v1'
++
++
++def block_bytes(width, height):
++    return ((width + 3) // 4) * ((height + 3) // 4) * 16
++
++
++def header(width, height, count):
++    return MAGIC + struct.pack('<13I', 0x04030201, 0, 1, 0, 0x93B0, 0x1908,
++                               width, height, 0, 0, 1, count, 0)
++
++
++def read_blocks(path, width, height):
++    data = path.read_bytes()
++    expected = ASTC_MAGIC + bytes((4, 4, 1)) + width.to_bytes(3, 'little') + height.to_bytes(3, 'little') + b'\x01\x00\x00'
++    if len(data) != 16 + block_bytes(width, height) or data[:16] != expected:
++        raise ValueError(f'invalid astcenc output for {width}x{height}')
++    return data[16:]
++
++
++def encode_level(encoder, work, pixels, width, height):
++    source, target = work / 'level.png', work / 'level.astc'
++    Image.frombytes('RGBA', (width, height), pixels).save(source, compress_level=0)
++    target.unlink(missing_ok=True)
++    proc = subprocess.run([str(encoder), '-cl', str(source), str(target), '4x4', '-medium', '-j', '1'],
++                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
++    if proc.returncode:
++        raise ValueError(f'astcenc failed ({proc.returncode}): {proc.stdout[-2000:]}')
++    return read_blocks(target, width, height)
++
++
++def cook_astc(manifest_path, output_root, encoder, sha256_file, *, jobs=4, dry_run=False):
++    if not 1 <= jobs <= 8:
++        raise ValueError('ASTC jobs must be between 1 and 8')
++    manifest_path = manifest_path.resolve(strict=True)
++    encoder = encoder.resolve(strict=True)
++    output = output_root.resolve() / PROFILE
++    state = output_root.resolve() / 'astc-state'
++    if output.is_relative_to(manifest_path.parent) or manifest_path.parent.is_relative_to(output):
++        raise ValueError('keep prepared input and cooked output separate')
++    entries = list(checked_entries(manifest_path, sha256_file))
++    encoder_hash = sha256_file(encoder)
++    if dry_run:
++        print(f'ETERVALE ASTC INPUT VALIDATED entries={len(entries)}; no files written')
++        return 0
++    output.mkdir(parents=True, exist_ok=True)
++    state.mkdir(parents=True, exist_ok=True)
++
++    def one(entry):
++        row, raw = entry
++        key = row['key']
++        target = output / f'{key}.ktx'
++        checksum_path = target.with_suffix('.ktx.sha256')
++        record = state / f'{key}.json'
++        fingerprint = dict(encoding=ENCODING, encoder_sha256=encoder_hash, prepared_sha256=row['prepared_sha256'],
++                           width=row['width'], height=row['height'], mip_count=row['mip_count'])
++        status = 'up-to-date'
++        expected = None
++        if record.is_file() and target.is_file():
++            try:
++                saved = json.loads(record.read_text(encoding='utf-8'))
++                if saved.get('fingerprint') == fingerprint and saved.get('sha256') == sha256_file(target):
++                    expected = saved['sha256']
++            except (OSError, ValueError, AttributeError):
++                pass
++        if expected is None:
++            with tempfile.TemporaryDirectory(dir=state) as folder:
++                work = Path(folder)
++                candidate = work / 'texture.ktx'
++                digest = hashlib.sha256()
++                w, h = row['width'], row['height']
++                with raw.open('rb') as input_file, candidate.open('wb') as output_file:
++                    output_file.write(header(w, h, row['mip_count']))
++                    for _ in range(row['mip_count']):
++                        pixels = input_file.read(w * h * 4)
++                        if len(pixels) != w * h * 4:
++                            raise ValueError(f'truncated prepared mip {key}')
++                        digest.update(pixels)
++                        blocks = encode_level(encoder, work, pixels, w, h)
++                        output_file.write(struct.pack('<I', len(blocks)))
++                        output_file.write(blocks)
++                        w, h = max(1, w // 2), max(1, h // 2)
++                    if input_file.read(1) or digest.hexdigest() != row['prepared_sha256']:
++                        raise ValueError(f'prepared input changed during ASTC cook {key}')
++                expected = sha256_file(candidate)
++                candidate.replace(target)
++            atomic_text(record, json.dumps({'fingerprint': fingerprint, 'sha256': expected}) + '\n')
++            status = 'cooked'
++        atomic_text(checksum_path, expected + '\n')
++        return dict(row, cooked=f'{PROFILE}/{target.name}', cooked_sha256=expected, format='ASTC4x4',
++                    cook_profile=PROFILE, profile_revision=1, encoding=ENCODING, encoder_sha256=encoder_hash, status=status)
++
++    rows = []
++    # Bound queued work and retain completed, verified files across interrupted runs.
++    with ThreadPoolExecutor(max_workers=jobs) as pool:
++        for start in range(0, len(entries), 32):
++            rows.extend(pool.map(one, entries[start:start + 32]))
++            if start == 0 or len(rows) % 512 == 0 or len(rows) == len(entries):
++                print(f'ASTC completed {len(rows)}/{len(entries)}', flush=True)
++    atomic_text(output / 'manifest.json', json.dumps({'format': COOKED_FORMAT, 'profile': PROFILE,
++                'version': 1, 'entries': rows}, ensure_ascii=False, indent=2) + '\n')
++    print(f'ETERVALE ASTC COOK entries={len(rows)} cooked={sum(r["status"] == "cooked" for r in rows)} output={output}')
++    return 0
+diff --git a/SourceCode/tools/test_etervale_astc.py b/SourceCode/tools/test_etervale_astc.py
+new file mode 100644
+--- /dev/null
++++ b/SourceCode/tools/test_etervale_astc.py
+@@ -0,0 +1,60 @@
++import hashlib
++import json
++from pathlib import Path
++import struct
++import tempfile
++import unittest
++from unittest.mock import patch
++
++from etervale_astc import block_bytes, cook_astc, header, read_blocks, ASTC_MAGIC
++from etervale_prepared import PROFILE, PREPARED_FORMAT, mip_shape
++
++
++def sha(path):
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++class AstcCookTests(unittest.TestCase):
++    def test_exact_blocks_and_incremental(self):
++        with tempfile.TemporaryDirectory() as directory:
++            root = Path(directory)
++            prep = root / 'prepared'
++            prep.mkdir()
++            key = 'a' * 64
++            raw = prep / (key + '.rgba')
++            raw.write_bytes(bytes(mip_shape(7, 5)[1]))
++            manifest = prep / 'manifest.json'
++            row = dict(key=key, source='a.bmp', source_sha256='b' * 64, width=7, height=5, mip_count=3, prepared_sha256=sha(raw))
++            manifest.write_text(json.dumps(dict(profile=PROFILE, format=PREPARED_FORMAT, entries=[row])))
++            encoder = root / 'encoder'
++            encoder.write_bytes(b'fake encoder identity')
++            out = root / 'cooked'
++            with patch('etervale_astc.encode_level', side_effect=lambda e, w, p, x, y: bytes([x]) * block_bytes(x, y)) as encode:
++                self.assertEqual(cook_astc(manifest, out, encoder, sha, dry_run=True), 0)
++                self.assertFalse(out.exists())
++                cook_astc(manifest, out, encoder, sha)
++                self.assertEqual(encode.call_count, 3)
++                target = out / PROFILE / (key + '.ktx')
++                expected = header(7, 5, 3) + struct.pack('<I', 64) + b'\x07' * 64 + struct.pack('<I', 16) + b'\x03' * 16 + struct.pack('<I', 16) + b'\x01' * 16
++                self.assertEqual(target.read_bytes(), expected)
++                self.assertEqual(target.with_suffix('.ktx.sha256').read_text().strip(), sha(target))
++                cook_astc(manifest, out, encoder, sha)
++                self.assertEqual(encode.call_count, 3)
++                target.write_bytes(b'corrupt')
++                cook_astc(manifest, out, encoder, sha)
++                self.assertEqual(encode.call_count, 6)
++                raw.write_bytes(b'bad')
++                with self.assertRaises(ValueError):
++                    cook_astc(manifest, out, encoder, sha)
++
++    def test_astc_header_validation(self):
++        with tempfile.TemporaryDirectory() as directory:
++            target = Path(directory) / 'test.astc'
++            target.write_bytes(ASTC_MAGIC + b'\x04\x04\x01\x07\x00\x00\x05\x00\x00\x01\x00\x00' + b'a' * 64)
++            self.assertEqual(read_blocks(target, 7, 5), b'a' * 64)
++            with self.assertRaises(ValueError):
++                read_blocks(target, 5, 7)
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/SourceCode/tools/README_ETERVALE_ASTC.md b/SourceCode/tools/README_ETERVALE_ASTC.md
+new file mode 100644
+--- /dev/null
++++ b/SourceCode/tools/README_ETERVALE_ASTC.md
+@@ -0,0 +1,18 @@
++# Etervale prepared ASTC textures
++
++The existing prepared-material cook supports an additional encoding. The caller supplies the Arm astcenc executable:
++
++```
++python cook_textures_dds.py --etervale-prepared prepared/manifest.json --etervale-astcenc /path/to/astcenc --etervale-astc-jobs 4 --output cooked-astc
++```
++
++The input contract and SHA-256 validation are unchanged. Each mip is independently encoded in ASTC 4x4 LDR linear
++mode at medium quality, retaining its dimensions and RGBA content subject to lossy block compression. The KTX 1
++container stores the original mip order and encoded blocks, with an individual SHA-256 sidecar. The Etervale
++consumer chooses linear or sRGB sampling according to its material. Do not use this cache for the separate Summit
++material profiles. Keep output separate from prepared input; state files outside the profile enable resumable encoding
++using the prepared hash, encoder binary hash, encoding revision and output checksum. Publish only a complete validated
++profile, not an in-progress output. `--dry-run` validates input without writing files.
++
++Run `python -m unittest -v test_etervale_prepared test_etervale_astc` to check the container and incremental contract.
++The ASTC unit tests substitute an encoder; verify the real encoder and renderer separately.

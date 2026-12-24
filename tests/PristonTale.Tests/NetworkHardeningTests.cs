@@ -22,6 +22,8 @@ internal static class NetworkHardeningTests
         yield return ("login throttle blocks repeated failures per account and per address", LoginThrottleAsync);
         yield return ("network limits and the report period read configuration and reject values out of range", NetworkConfigurationAsync);
         yield return ("the server closes sockets past its handshake and connection caps before TLS", ConnectionCapsAsync);
+        yield return ("server listener binds only the requested interfaces and rejects an invalid address", ListenerBindingAsync);
+        yield return ("host refuses an unimported world when a catalog is required", ImportedCatalogAsync);
         yield return ("a full outbox's events and a full crowd encoded above the presence backlog fit the send limit", SendLimitAsync);
         yield return ("requests that copy the character are refused as busy past their bucket", StoredOperationsAsync);
         yield return ("world command quota and a full queue refuse synchronously and per player", CommandQuotaAsync);
@@ -129,6 +131,31 @@ internal static class NetworkHardeningTests
                 return true;
             }
         }
+    }
+
+    private static Task ListenerBindingAsync()
+    {
+        using var local = GameTcpServer.BindListener("127.0.0.1", 0);
+        Assert.True(local.LocalEndPoint is IPEndPoint { Port: > 0 } endpoint && endpoint.Address.Equals(IPAddress.Loopback), "local listener exposed another interface");
+        using var lan = GameTcpServer.BindListener("0.0.0.0", 0);
+        Assert.True(lan.LocalEndPoint is IPEndPoint lanEndpoint && lanEndpoint.Address.Equals(IPAddress.Any), "LAN binding ignored");
+        using var defaults = GameTcpServer.BindListener(null, 0);
+        Assert.True(defaults.LocalEndPoint is IPEndPoint defaultEndpoint && defaultEndpoint.Address.Equals(IPAddress.IPv6Any) && defaults.DualMode,
+            "default listener lost dual-stack binding");
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var invalid = GameTcpServer.BindListener("not-an-address", 0);
+        }, "invalid binding silently widened listener");
+        return Task.CompletedTask;
+    }
+
+    private static async Task ImportedCatalogAsync()
+    {
+        var error = await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await using var server = await MultiplayerServer.StartAsync(MultiplayerServer.WorldWith(), ("Assets:RequireImportedCatalog", "true"));
+        }, "unimported database started a world");
+        Assert.True(error.Message.Contains("catalog", StringComparison.Ordinal), "unexpected startup refusal");
     }
 
     private static async Task ConnectionCapsAsync()

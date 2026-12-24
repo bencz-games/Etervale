@@ -29,6 +29,9 @@ internal sealed class HudSettingsPanel
 
     public HudSettingsPanel(PresentationSettings settings) => _settings = settings;
 
+    // The first four settings belong to a desktop window; the mobile surface is controlled by its host.
+    private int FirstSetting => _settings.SurfaceOwnedDisplay ? 4 : 0;
+
     public static Rectangle Box => HudPainter.HelpBoxBounds(BoxX, BoxY, SizeW, SizeH);
     public static Rectangle Title => HudPainter.HelpBoxTitle(BoxX, BoxY, SizeW);
     public static Rectangle OkButton => HudPainter.HelpBoxOk(BoxX, BoxY, SizeW, SizeH);
@@ -43,9 +46,10 @@ internal sealed class HudSettingsPanel
         }
 
         var current = _settings.Requested;
-        for (var row = 0; row < _labels.Length; row++)
+        var first = FirstSetting;
+        for (var row = first; row < _labels.Length; row++)
         {
-            if (!Row(row).Contains(pointer))
+            if (!Row(row - first).Contains(pointer))
             {
                 continue;
             }
@@ -65,7 +69,10 @@ internal sealed class HudSettingsPanel
                 9 => current with { Quality = GraphicsQuality.Custom, AntiAliasing = (AntiAliasingMode)(((int)current.AntiAliasing + direction + AntiAliasingModes) % AntiAliasingModes) },
                 10 => current with { RenderScale = Cycle(RenderScales, current.RenderScale, direction) },
                 11 => current with { Quality = GraphicsQuality.Custom, ShadowMapSize = Cycle(ShadowSizes, current.ShadowMapSize, direction) },
-                12 => current.WithQuality(NextPreset(current.Quality, direction)),
+                12 => _settings.SurfaceOwnedDisplay
+                    ? MobileGraphicsPolicy.Apply(current, NextPreset(current.Quality, direction))
+                    : current.WithQuality(NextPreset(current.Quality, direction)),
+
                 13 => current with { Quality = GraphicsQuality.Custom, ShadowUpdateRate = Cycle(ShadowUpdateRates, current.ShadowUpdateRate, direction) },
                 14 => current with { Quality = GraphicsQuality.Custom, ShadowsEnabled = !current.ShadowsEnabled },
                 15 => current with { ClassicTargetHealthBar = !current.ClassicTargetHealthBar },
@@ -87,9 +94,10 @@ internal sealed class HudSettingsPanel
         var title = Title;
         painter.Sprite(HudArt.HelpTitle, title.X, title.Y);
         painter.TextCentered(ClientText.Get("Settings.Title"), title.Left, title.Right, title.Y + 7, HudTextColors.BoxTitle);
-        for (var index = 0; index < _labels.Length; index++)
+        var first = FirstSetting;
+        for (var index = first; index < _labels.Length; index++)
         {
-            var row = Row(index);
+            var row = Row(index - first);
             if (row.Contains(pointer))
             {
                 painter.Fill(row, Color.FromNonPremultiplied(255, 200, 0, 64));
@@ -98,7 +106,7 @@ internal sealed class HudSettingsPanel
             painter.Text(painter.Fit(_labels[index], row.Width - 8), row.X + 6, row.Y + 1);
         }
 
-        var notes = Row(_labels.Length);
+        var notes = Row(_labels.Length - first);
         painter.Text(painter.Fit(_settings.EffectiveDisplay, notes.Width - 8), notes.X + 6, notes.Y + 6, HudTextColors.Hint);
         var hint = ClientText.Get(_settings.Message.Length > 0 ? "Settings.NeedsAttention" : "Settings.Hint");
         painter.Text(hint, notes.X + 6, notes.Y + 6 + RowHeight, _settings.Message.Length > 0 ? Color.Orange : HudTextColors.Hint);

@@ -52,6 +52,8 @@ public sealed class ScreenContext
     public SpriteFont Font { get; }
     public string AssetRoot { get; }
     public bool IsWindowActive { get; internal set; } = true;
+    public PristonTale.Gameplay.UI.Input.IClientPlatformInput PlatformInput { get; init; }
+    public PristonTale.Gameplay.UI.Widgets.MobileSkillShortcutStore MobileSkills { get; init; }
     public PristonTale.Engine3D.Rendering.PresentationSettings Presentation { get; }
     public PristonTale.Gameplay.UI.Rendering.HudAtlas UiAtlas { get; }
 

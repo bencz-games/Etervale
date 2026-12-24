@@ -181,6 +181,13 @@ public partial class Texture2D : Texture
         if (type != SurfaceType.Texture)
             return;
 
+        // Etervale fork (issue 038): fail in managed code before asking Vulkan for an unsupported compressed image.
+        if (format.IsCompressedFormat() && (ShaderAccess == TextureShaderAccess.ReadWrite
+            || !GraphicsDevice.SupportsCompressedTexture2D(format, width, height, _levelCount, ArraySize)))
+        {
+            throw new NotSupportedException($"The graphics device cannot create the requested compressed texture ({format}).");
+        }
+
         // Etervale fork: a texture shaders write is a storage image (issue 005).
         if (ShaderAccess == TextureShaderAccess.ReadWrite)
         {

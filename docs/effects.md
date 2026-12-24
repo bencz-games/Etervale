@@ -93,6 +93,10 @@ Effect models draw before the quads with their own blend.
 
 ## Effect (`VfxDefinition`)
 
+`ParseFile` uses `VfxRuntimeJsonContext` with generated metadata and the authored defaults helper described in
+[skills.md](skills.md). Omitted members inherit their record defaults; explicit values and the required name still
+reach validation. `VfxDefinition.Json` is the open-ended serializer for desktop authoring tools.
+
 | JSON | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | Unique key (case-insensitive). `vfx.<class>.<skill>.<role>`, `vfx.common.<name>`, `script.<File>`, `particle.<File>` |

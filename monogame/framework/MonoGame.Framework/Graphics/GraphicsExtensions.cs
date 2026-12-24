@@ -832,6 +832,8 @@ namespace Microsoft.Xna.Framework.Graphics
                 case SurfaceFormat.Dxt5SRgb:
                 case SurfaceFormat.RgbaAtcExplicitAlpha:
                 case SurfaceFormat.RgbaAtcInterpolatedAlpha:
+                // Etervale fork (issue 038): same block layout for sRGB.
+                case SurfaceFormat.Astc4X4RgbaSRgb:
                 case SurfaceFormat.Astc4X4Rgba:
                 case SurfaceFormat.Astc5X5Rgba:
                 case SurfaceFormat.Astc6X6Rgba:
@@ -880,6 +882,8 @@ namespace Microsoft.Xna.Framework.Graphics
                 case SurfaceFormat.RgbaAtcInterpolatedAlpha:
                 case SurfaceFormat.Rgba8Etc2:
                 case SurfaceFormat.SRgb8A8Etc2:
+                // Etervale fork (issue 038): same block layout for sRGB.
+                case SurfaceFormat.Astc4X4RgbaSRgb:
                 case SurfaceFormat.Astc4X4Rgba:
                 case SurfaceFormat.Astc5X5Rgba:
                 case SurfaceFormat.Astc6X6Rgba:
@@ -991,6 +995,8 @@ namespace Microsoft.Xna.Framework.Graphics
                 case SurfaceFormat.SRgb8A8Etc2:
                 case SurfaceFormat.RgbaAtcExplicitAlpha:
                 case SurfaceFormat.RgbaAtcInterpolatedAlpha:
+                // Etervale fork (issue 038): same block layout for sRGB.
+                case SurfaceFormat.Astc4X4RgbaSRgb:
                 case SurfaceFormat.Astc4X4Rgba:
                     width = 4;
                     height = 4;

@@ -3,6 +3,8 @@
 Developer programs under `tools/` (asset inspection, glTF export, world import, accounts, smoke and load clients, world
 JSON, UI font) and the Blender helper scripts in `3d_glb/blender/`. None of them runs inside the game or the server.
 
+The portable [operational scripts](operations.md) orchestrate the existing preparation and cooker commands.
+
 ## Read this when
 
 - You need to inspect the bytes of a `.smd`, `.smb`, `.inx`, `.bmp` or `.tga` asset before changing a reader or a
@@ -57,6 +59,8 @@ dotnet run --project tools/PristonTale.AssetDump -c Release --no-build -- --expo
 | --- | --- |
 | `<asset-path> [flags]` | `.inx` index dump; `.bmp`/`.tga` texture stats; other files by header (`SMD Stage data`/`SMD Model data`) |
 | `--export-field-textures <asset-root> <field-id> <output-dir>` | Exactly four arguments; see below |
+| `--prepare-sky-textures <asset-root> <output-dir>` | Prepare sky material pixel chains for an offline DDS cooker |
+| `--prepare-material-textures <asset-root> <output-dir>` | Prepare legacy material pixel chains across the asset tree |
 | no arguments | Usage, exit 1; `-h`/`--help` prints usage, exit 0 |
 
 Flags (case-insensitive; flags that do not apply to the asset kind are ignored):
@@ -83,6 +87,23 @@ and writes to `<output-dir>`: `manifest.json` (per texture: path, SHA-256, size,
 use, preview, backup, consuming fields; plus fields that could not be inspected), `originals/<relative path>` (byte
 copies; refuses to overwrite a differing backup) and `previews/<hash16>-<name>.png`. It fails when the field has an
 unresolved texture. Exit 1 with `error exporting field textures: ...` on I/O or data errors.
+
+`--prepare-sky-textures` reads the sky manifest and resolves its model/material texture requests using the production
+readers and sky corrections. It writes one tightly packed RGBA8 file per prepared material variant (all mip levels,
+largest first) and `manifest.json` (`ETERVALE_PREPARED_RGBA_V1`) into an empty directory outside the asset root.
+The manifest carries the source SHA-256, variant key, dimensions, mip count and prepared payload SHA-256. Missing
+or invalid source textures are reported and stay on the original fallback path. The source assets are not modified.
+`--prepare-material-textures` includes the sky-specific requests, scans BMP, TGA, JPEG and PNG files for unmasked
+material variants, and reads SMD/SMB stage and model material requests for opacity variants, layers and animation frames.
+The output uses the same profile and writer; `issues.json` lists unresolved or malformed inputs. The scan does not
+promise that every runtime-generated or relinked request is covered; misses fall back to the original source. UI,
+HUD atlases, glTF packs and generated images use separate preparation paths and are not replaced by this command.
+The separate Summit DDS cooker can consume these prepared levels with `--etervale-prepared <manifest>` and an
+explicit `--output <cooked-root>`. This reuses its DDS writer rather than applying the Summit material or DIB color keys.
+For ASTC 4x4, the prepared cooker accepts `--etervale-astcenc <encoder-executable>` with the same manifest and output.
+It invokes Arm astcenc for each already prepared mip (LDR linear encoding, medium quality) and packs the blocks into
+KTX 1; it does not regenerate mips or change alpha/color values before compression. Encoding is incremental by
+prepared hash, encoder binary hash and output checksum. See [rendering](rendering.md) for the cache contract.
 
 ## GltfExport (`ptgltf`)
 

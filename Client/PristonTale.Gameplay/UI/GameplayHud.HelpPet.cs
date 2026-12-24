@@ -70,7 +70,7 @@ public sealed partial class GameplayHud
             return "RightSkill";
         }
 
-        if (MinimapShown && HudMinimap.Box(layout).Contains(pointer))
+        if (MinimapShown && MinimapContains(layout, pointer))
         {
             return "Mini_Map";
         }
@@ -80,7 +80,7 @@ public sealed partial class GameplayHud
             return null;
         }
 
-        if (_chat.Window.Contains(layout, pointer, SideWindowOpen))
+        if (ChatContains(layout, pointer))
         {
             return "ChatBox";
         }

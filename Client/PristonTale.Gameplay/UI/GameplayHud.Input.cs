@@ -156,7 +156,7 @@ public sealed partial class GameplayHud
         }
 
         // The help window lies over the helper pet's box.
-        if (ClickHelp(pointer) || _helpPet.Click(pointer, _clock.Elapsed.TotalMilliseconds))
+        if (ClickMobileCompact(layout, pointer) || ClickHelp(pointer) || _helpPet.Click(pointer, _clock.Elapsed.TotalMilliseconds))
         {
             return;
         }
@@ -180,7 +180,7 @@ public sealed partial class GameplayHud
             return;
         }
 
-        if (_chat.Window.Click(layout, pointer, SideWindowOpen))
+        if (ChatVisible && _chat.Window.Click(layout, pointer, ChatLifted, focusInput: IsMobile))
         {
             return;
         }
@@ -429,7 +429,7 @@ public sealed partial class GameplayHud
 
     private bool Captures(HudLayout layout, Point pointer, Point design)
     {
-        if (BlocksWorld)
+        if (BlocksWorld || CapturesMobileMenu(layout, pointer))
         {
             return true;
         }
@@ -440,7 +440,8 @@ public sealed partial class GameplayHud
             return true;
         }
 
-        if (HudBar.Captures(design) || MinimapShown && HudMinimap.Box(layout).Contains(pointer) || _skillHud.BuffAt(pointer) != 0
+        if (CapturesMobileCompact(layout, pointer) || !IsMobile && HudBar.Captures(design)
+            || MinimapShown && MinimapContains(layout, pointer) || _skillHud.BuffAt(pointer) != 0
             || WindowContains(layout, _inventorySlide, pointer) || WindowContains(layout, _statusSlide, pointer) || WindowContains(layout, _skillSlide, pointer)
             || _skills.MasterBoxShown && HudSkillTreeLayout.MasterBox.Contains(pointer))
         {

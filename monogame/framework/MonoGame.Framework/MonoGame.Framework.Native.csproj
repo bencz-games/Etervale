@@ -25,5 +25,6 @@
   <ItemGroup>
     <Compile Include="../ThirdParty/StbImageSharp/src/**/*.cs" LinkBase="Utilities/StbImageSharp" />
     <Compile Include="../ThirdParty/StbImageWriteSharp/src/**/*.cs" LinkBase="Utilities/StbImageWriteSharp" />
+    <EmbeddedResource Include="ILLink.Substitutions.xml" LogicalName="ILLink.Substitutions.xml" />
   </ItemGroup>
 </Project>

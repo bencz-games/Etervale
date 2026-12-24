@@ -208,6 +208,10 @@ namespace Microsoft.Xna.Framework.Graphics
         /// </summary>
         Astc12X12Rgba = 101,
 
+        // Etervale fork (issue 038).
+        /// <summary>ASTC 4x4 with sRGB RGB channels and linear alpha (Native Vulkan).</summary>
+        Astc4X4RgbaSRgb = 102,
+
         #endregion
 
         // Etervale fork: depth surfaces (monogame/issues/016-depth-surface-targets.md).

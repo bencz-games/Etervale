@@ -84,6 +84,7 @@ public sealed partial class GameScene
 
         _renderer.ClearActors();
         AddPlayerActors(assetRoot, entered?.FaceIndex ?? 0, entered?.Tier ?? 0, entered?.HairIndex ?? 0);
+        _renderer.LogInitialWorldTextureSummary();
 
         _camera = new PristonCamera(_playerBody.Position, _playerForward, ToCameraSettings(field.Camera));
         Status = $"Loaded {field.Name}: {loaded.Stage.Vertices.Count} vertices, {loaded.Stage.Faces.Count} faces, " +
@@ -95,7 +96,7 @@ public sealed partial class GameScene
     {
         if (_renderer != null)
             return;
-        _renderer = new PristonRenderer(_graphicsDevice, _content, _log, _presentation) { Sky = _sky, FieldSky = true };
+        _renderer = new PristonRenderer(_graphicsDevice, _content, _log, _presentation, cookedAssetRoot: _assetRoot) { Sky = _sky, FieldSky = true };
         _actorScene = new RendererActorScene(_renderer);
         CreateSkillPresentation();
         CreateItemEffects();

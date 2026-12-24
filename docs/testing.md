@@ -3,6 +3,9 @@
 The regression runner in `tests/PristonTale.Tests`: default cases, how they are registered and run, the opt-in CPU
 benchmarks, and the asset/GPU probes that read game data or create a Vulkan device.
 
+Use [Operational workflows](operations.md) for the combined script/managed/native regression entry point and
+controlled Android A/B wrapper.
+
 ## Read this when
 
 - You changed behavior and need to run or extend the regression suite before finishing.
@@ -95,7 +98,13 @@ git diff --check
 - `--filter <text>` keeps only cases whose name contains the text (ordinal, case-insensitive).
 - Probes run through `dotnet run ... -- <flag> ...` or directly as
   `dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll <flag> ...` (used below for GPU probes).
-
+- The [Android ADB suite](../tests/android/README.md) collects opt-in frame samples and device memory/thermal metrics
+  from an installed game. The passive runner and explicit rotation scenario do not install or modify game data.
+  The opt-in Debug cold-start benchmark uses a private one-shot request to exercise the real login and character selection
+  with test accounts, samples startup memory and records loading stages, then runs the same passive capture. It can
+  run multiple devices concurrently; it is not a test of the native connection dialogs.
+  The loading report distinguishes initial world cache counters (`world_cache`) from completed incremental field
+  uploads (`stream_cache`). An absent streaming event is not evidence that the initial world missed the cooked cache.
 ### Registration and execution model
 
 - Every test class is `internal static class <Area>Tests` in namespace `PristonTale.Tests` with

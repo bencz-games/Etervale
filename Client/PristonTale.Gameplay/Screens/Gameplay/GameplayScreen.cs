@@ -7,6 +7,7 @@ using PristonTale.Gameplay.UI;
 using PristonTale.Gameplay.UI.Widgets;
 using PristonTale.Contracts.Motion;
 using PristonTale.Gameplay.UI.Rendering;
+using PristonTale.Gameplay.UI.Input;
 using PristonTale.Gameplay.World.Remote;
 
 namespace PristonTale.Gameplay.Screens.Gameplay;
@@ -16,6 +17,7 @@ public sealed class GameplayScreen : GameScreen
     private readonly EnteredCharacter _entered;
     private GameScene _scene;
     private GameplayHud _hud;
+    private MobileStickOverlay _mobileOverlay;
     private readonly List<GroundLabel> _groundLabels = [];
     private KeyboardState _lastKeyboard;
     private bool _showRenderStats = true;
@@ -98,6 +100,12 @@ public sealed class GameplayScreen : GameScreen
 
         _scene.BeginRemotePresence(Context.Backend.OpenPlayChannel(), _entered);
 
+        if (Context.PlatformInput is not null)
+        {
+            _mobileOverlay = new MobileStickOverlay(Context.GraphicsDevice, Context.Font);
+            Context.PlatformInput.Sticks.WorldTouchAllowed = _hud.MobileWorldTouchAllowed;
+            Context.PlatformInput.Sticks.Configure(MobileControlLayout.From(Context.Presentation.Requested));
+        }
         _ = FetchWorldCatalogAsync();
     }
 
@@ -112,6 +120,21 @@ public sealed class GameplayScreen : GameScreen
         catch (Exception ex)
         {
             Context.Log.Error("failed to fetch world render catalog (monsters will not render)", ex);
+        }
+    }
+
+    public override PristonTale.Engine3D.Diagnostics.ClientRenderMetrics? RenderMetrics
+    {
+        get
+        {
+            var renderer = _scene?.Renderer;
+            if (renderer is null || renderer.SceneWidth == 0 || renderer.SceneHeight == 0)
+            {
+                return null;
+            }
+            var stats = renderer.LastFrameStats;
+            return new PristonTale.Engine3D.Diagnostics.ClientRenderMetrics(renderer.SceneWidth, renderer.SceneHeight,
+                stats.DrawCalls, stats.Triangles, renderer.EffectiveMultiSampleCount);
         }
     }
 
@@ -175,6 +198,32 @@ public sealed class GameplayScreen : GameScreen
         _scene.KeyboardCaptured = _hud.KeyboardCaptured;
         _hud.Chat.SelfId = _scene.SelfEntityId;
         _scene.CameraInputEnabled = Context.IsWindowActive && !Context.Presentation.AwaitingConfirmation;
+        if (Context.PlatformInput is { } input)
+        {
+            if (input.Sticks.TryTakeLayout(out var layout))
+            {
+                Context.Presentation.Requested = layout.Apply(Context.Presentation.Requested);
+            }
+            input.Sticks.Configure(MobileControlLayout.From(Context.Presentation.Requested));
+            input.Sticks.MinimapVisible = _hud.MinimapShown;
+            input.Sticks.SetEnabled(_scene.CameraInputEnabled && _hud.MobileSticksAllowed);
+            _scene.MobileControls = true;
+            _scene.MobileMove = input.Sticks.Movement;
+            _scene.MobileOrbit = input.Sticks.Orbit;
+            _scene.MobileZoom = input.Sticks.TakeZoom();
+            _scene.MobileTap = input.Sticks.TakeWorldTap();
+            _scene.MobileSkillRight = _hud.Bindings.MobileSkillRight;
+            _scene.MobileActions = input.Sticks.Enabled && !input.Sticks.Editing ? _hud.MobileCombatActions : default;
+            _scene.MobileHeld = input.Sticks.Enabled && !input.Sticks.Editing ? input.Sticks.HeldShortcuts : default;
+            if (!_scene.CameraInputEnabled || input.Sticks.Editing || _hud.MobileWindowOpen || _hud.KeyboardCaptured)
+            {
+                _scene.MovementLocked = true;
+            }
+            if (input.Sticks.Editing)
+            {
+                _scene.PointerCaptured = true;
+            }
+        }
         _scene.RightAttackEnabled = _hud.RightAttackEnabled;
         _scene.LeftSkill = _hud.Bindings.LeftSkillId;
         _scene.RightSkill = _hud.Bindings.RightSkillId;
@@ -201,19 +250,33 @@ public sealed class GameplayScreen : GameScreen
     public override void Draw()
     {
         var started = GameplayFrameTimes.Begin();
+
         _hud.RenderPortrait();
         _scene.Times.End(GameplaySection.Portrait, started);
+
         Context.GraphicsDevice.Clear(_scene.SkyColor);
+
         started = GameplayFrameTimes.Begin();
         _scene.Draw();
         _scene.Times.End(GameplaySection.SceneDraw, started);
+
         _scene.CollectGroundLabels(_groundLabels);
+
         started = GameplayFrameTimes.Begin();
+
         _scene.DrawCombatText(Context.SpriteBatch, Context.Font);
         _hud.Draw();
+
+        if (_mobileOverlay is not null)
+        {
+            _mobileOverlay.Draw(
+                Context.SpriteBatch,
+                Context.GraphicsDevice.Viewport,
+                Context.PlatformInput.Sticks);
+        }
+
         _scene.Times.End(GameplaySection.HudDraw, started);
     }
-
     private void UpdateMotionKeys()
     {
         var keyboard = Keyboard.GetState();
@@ -288,6 +351,13 @@ public sealed class GameplayScreen : GameScreen
 
     public override void Dispose()
     {
+        if (Context.PlatformInput is { } input)
+        {
+            input.Sticks.WorldTouchAllowed = null;
+            input.Sticks.SetEnabled(false);
+        }
+        _mobileOverlay?.Dispose();
+        _mobileOverlay = null;
         if (_scene is not null && _hud is not null)
         {
             _scene.PresenceObserved -= _hud.Combat.Observe;

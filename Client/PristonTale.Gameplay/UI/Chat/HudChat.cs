@@ -94,7 +94,7 @@ public sealed class HudChat
 
     // Enter opens the input or sends its line (Escape closes the window through the HUD); Page Up and Page Down scroll; Up and Down recall
     // commands. Typed characters (backspace included) arrive from the window's text input.
-    public void Update(KeyboardState keyboard, KeyboardState previous, IEnumerable<char> typed, double nowMs, HudChatTab tab)
+    public void Update(KeyboardState keyboard, KeyboardState previous, IEnumerable<char> typed, double nowMs, HudChatTab tab, bool unfocusAfterSubmit = false)
     {
         bool Pressed(Keys key) => keyboard.IsKeyDown(key) && !previous.IsKeyDown(key);
         var control = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
@@ -142,12 +142,16 @@ public sealed class HudChat
 
         if (Pressed(Keys.Enter) && !control)
         {
-            Submit(nowMs, tab);
+            Submit(nowMs, tab, unfocusAfterSubmit);
         }
     }
 
-    private void Submit(double nowMs, HudChatTab tab)
+    internal void Submit(double nowMs, HudChatTab tab, bool unfocusAfterSubmit = false)
     {
+        if (unfocusAfterSubmit)
+        {
+            Window.Unfocus();
+        }
         if (Window.Input.Text.Length == 0)
         {
             Window.Unfocus();

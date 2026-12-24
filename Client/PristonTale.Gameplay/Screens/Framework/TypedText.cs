@@ -15,6 +15,8 @@ public sealed class TypedText
         }
     }
 
+    public void Clear() => _pending.Clear();
+
     public char[] Drain()
     {
         if (_pending.Count == 0)

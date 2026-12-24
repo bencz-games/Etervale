@@ -70,7 +70,6 @@ public sealed class GameTcpServer(
             restart, wingGates, quests, personalShops, parties, trades, contacts, chat, clans, castle, bellatraClans, control);
         using var certificate = ServerCertificate.Load(configuration, logger);
         var certificateContext = SslStreamCertificateContext.Create(certificate, additionalCertificates: null);
-        using var listener = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true };
         var port = configuration.GetValue("Network:Port", HostingExtensions.DefaultGamePort);
         if (port is < 0 or > 65535)
         {
@@ -79,10 +78,10 @@ public sealed class GameTcpServer(
             throw error;
         }
 
+        Socket socketListener;
         try
         {
-            listener.Bind(new IPEndPoint(IPAddress.IPv6Any, port));
-            listener.Listen(512);
+            socketListener = BindListener(configuration["Network:BindAddress"], port);
         }
         catch (Exception ex)
         {
@@ -90,6 +89,7 @@ public sealed class GameTcpServer(
             throw;
         }
 
+        using var listener = socketListener;
         port = ((IPEndPoint)listener.LocalEndPoint!).Port;
         _boundPort.TrySetResult(port);
         logger.LogInformation("Etervale TLS listening on port {Port}", port);
@@ -132,6 +132,38 @@ public sealed class GameTcpServer(
 
             await Task.WhenAll(_connections.Keys);
             await housekeeping;
+        }
+    }
+
+    internal static Socket BindListener(string? configuredAddress, int port)
+    {
+        var address = IPAddress.IPv6Any;
+        if (configuredAddress is not null)
+        {
+            if (!IPAddress.TryParse(configuredAddress, out var parsed))
+            {
+                throw new InvalidOperationException("Network:BindAddress must be an IPv4 or IPv6 address.");
+            }
+
+            address = parsed;
+        }
+
+        var listener = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            if (address.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                listener.DualMode = address.Equals(IPAddress.IPv6Any);
+            }
+
+            listener.Bind(new IPEndPoint(address, port));
+            listener.Listen(512);
+            return listener;
+        }
+        catch
+        {
+            listener.Dispose();
+            throw;
         }
     }
 

@@ -1,0 +1,13 @@
+# Generated native and managed Android build outputs.
+/build/
+**/bin/
+**/obj/
+**/ContentStaging/
+*.jar
+*.apk
+*.aab
+*.so
+*.a
+*.keystore
+*.jks
+*.log

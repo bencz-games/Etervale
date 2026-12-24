@@ -197,7 +197,7 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
         _state = state;
         _visible = visible;
         SoundArrival(state);
-        _origin = HudInventoryLayout.Origin(layout);
+        _origin = visible ? HudInventoryLayout.PanelOrigin(layout) : HudInventoryLayout.Origin(layout);
         var completed = _completedOperation;
         if (completed is not null)
         {
@@ -287,7 +287,7 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
 
             // The belt is on the bottom bar: its potions are drunk with a right click while the window is closed too.
             var pointer = layout.ToLogical(mouse.Position);
-            if (state is not null && !_pendingOperation && mouse.RightButton == ButtonState.Pressed && _previousMouse.RightButton == ButtonState.Released
+            if (!layout.Mobile && state is not null && !_pendingOperation && mouse.RightButton == ButtonState.Pressed && _previousMouse.RightButton == ButtonState.Released
                 && HudInventoryLayout.ItemAt(_origin, state.Items, pointer, QuestBoxShown) is { BeltBox: >= 0 } potion)
             {
                 Use(potion);
@@ -707,25 +707,37 @@ public sealed class HudInventoryController(ScreenContext context, Func<Inventory
     {
         _pendingOperation = true;
         _carryOnSuccess = carryOnSuccess;
+        var item = OwnedItemView.Find(_state.Items, command.ItemId);
         _pendingSound = command.Action switch
         {
             InventoryAction.ConsumePotion or InventoryAction.SwitchBagPage => null,
             InventoryAction.DropGold => ItemCodes.GoldKey,
-            _ => OwnedItemView.Find(_state.Items, command.ItemId)?.CatalogKey
+            _ => item?.CatalogKey
         };
-        _ = CompleteInventoryAsync(command);
+        _ = CompleteInventoryAsync(command, item, CostumePage);
     }
 
-    private async Task CompleteInventoryAsync(InventoryCommand command)
+    private async Task CompleteInventoryAsync(InventoryCommand command, OwnedItemView item, bool costumePage)
     {
+        InventoryOutcome result;
         try
         {
-            _completedOperation = await _applyInventory(command).ConfigureAwait(false);
+            result = await _applyInventory(command).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            _context.Log.Error("inventory operation failed", exception);
             _completedOperation = new InventoryOutcome(false, 0, GameText.None);
+            _context?.Log.Error("inventory operation failed", exception);
+            return;
+        }
+
+        // Publish the reply before diagnostics so logging cannot leave a command pending or replace its outcome.
+        _completedOperation = result;
+        if (!result.Ok && _context?.PlatformInput is not null)
+        {
+            _context.Log.Warn($"[Inventory] refused action={command.Action} expectedRevision={command.ExpectedRevision} replyRevision={result.Revision}"
+                + $" slot={command.Slot} destination={command.Destination} message={result.Message.Id}"
+                + $" itemKind={item?.Kind} catalog={item?.CatalogKey} costumePage={costumePage}");
         }
     }
 

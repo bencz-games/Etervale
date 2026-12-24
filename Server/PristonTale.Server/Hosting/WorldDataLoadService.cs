@@ -7,11 +7,18 @@ public sealed class WorldDataLoadService(
     WorldDataAppService worldData,
     WorldDataHolder holder,
     WorldDataLanguagesHolder localizedHolder,
-    ILogger<WorldDataLoadService> logger) : IHostedService
+    ILogger<WorldDataLoadService> logger,
+    IConfiguration? configuration = null) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var data = await worldData.BuildAsync(CatalogLanguages.English, cancellationToken);
+        if (configuration is not null && configuration.GetValue("Assets:RequireImportedCatalog", false)
+            && (data.Items.All.Count == 0 || data.FieldSpawns.Count == 0))
+        {
+            throw new InvalidDataException("The world database has no imported item or field catalog.");
+        }
+
         holder.Current = data;
         localizedHolder.Set(CatalogLanguages.English, data);
         // A language without any stored text reads the English catalog itself instead of a copy of it.

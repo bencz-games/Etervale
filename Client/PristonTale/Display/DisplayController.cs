@@ -28,6 +28,22 @@ internal sealed class DisplayController
         _log = log;
     }
 
+    // A surface-owned display does not enter SDL fullscreen, switch modes, move or resize its native window.
+    // A VSync change still uses the current drawable dimensions, not the desktop preferences.
+    public void ApplySurface(ClientSettings requested)
+    {
+        if (_graphics.SynchronizeWithVerticalRetrace == requested.VerticalSync)
+        {
+            return;
+        }
+
+        var parameters = _graphics.GraphicsDevice.PresentationParameters;
+        _graphics.PreferredBackBufferWidth = parameters.BackBufferWidth;
+        _graphics.PreferredBackBufferHeight = parameters.BackBufferHeight;
+        _graphics.SynchronizeWithVerticalRetrace = requested.VerticalSync;
+        _graphics.ApplyChanges();
+    }
+
     public string Apply(ClientSettings requested)
     {
         var width = requested.WindowWidth;

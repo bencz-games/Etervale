@@ -88,7 +88,7 @@ internal sealed class OpeningCinematic : IDisposable
         {
             _effects = new VfxRenderer(graphicsDevice, content);
         }
-        _renderer = new PristonRenderer(graphicsDevice, content, log, presentation)
+        _renderer = new PristonRenderer(graphicsDevice, content, log, presentation, cookedAssetRoot: assetRoot)
         {
             Sky = sky,
             SkyProfiles = PristonSkyProfiles.Opening

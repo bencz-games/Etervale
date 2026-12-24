@@ -167,6 +167,56 @@ public sealed class GroundLootPresentation(IActorScene scene, PristonActorLoader
         return drop is not null;
     }
 
+    internal bool TryFindNextMobile(Vector3 origin, float radius, Guid current, out Guid id, out Vector3 position)
+    {
+        var limit = radius * radius;
+        var currentDistance = -1f;
+        if (TryGet(current, out var currentPosition) && MathF.Abs(currentPosition.Y - origin.Y) <= 96f)
+        {
+            var distance = PlanarDistance(currentPosition, origin);
+            if (distance < limit)
+            {
+                currentDistance = distance;
+            }
+        }
+        Guid first = Guid.Empty, next = Guid.Empty;
+        Vector3 firstPosition = default, nextPosition = default;
+        var firstDistance = float.PositiveInfinity;
+        var nextDistance = float.PositiveInfinity;
+        foreach (var entry in _entries.Values)
+        {
+            if (!entry.FloorFound || MathF.Abs(entry.Position.Y - origin.Y) > 96f)
+            {
+                continue;
+            }
+            var distance = PlanarDistance(entry.Position, origin);
+            if (!float.IsFinite(distance) || distance >= limit)
+            {
+                continue;
+            }
+            var candidate = entry.Drop.Id;
+            if (Compare(distance, candidate, firstDistance, first) < 0)
+            {
+                first = candidate;
+                firstPosition = entry.Position;
+                firstDistance = distance;
+            }
+            if (currentDistance >= 0f && Compare(distance, candidate, currentDistance, current) > 0
+                && Compare(distance, candidate, nextDistance, next) < 0)
+            {
+                next = candidate;
+                nextPosition = entry.Position;
+                nextDistance = distance;
+            }
+        }
+        id = next == Guid.Empty ? first : next;
+        position = next == Guid.Empty ? firstPosition : nextPosition;
+        return id != Guid.Empty;
+
+        static float PlanarDistance(Vector3 a, Vector3 b) => (a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z);
+        static int Compare(float a, Guid aId, float b, Guid bId) => a != b ? a.CompareTo(b) : aId.CompareTo(bId);
+    }
+
     public bool TryGet(Guid id, out Vector3 position)
     {
         if (_entries.TryGetValue(id, out var entry) && entry.FloorFound)

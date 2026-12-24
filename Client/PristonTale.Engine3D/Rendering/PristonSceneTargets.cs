@@ -49,6 +49,7 @@ internal sealed class PristonSceneTargets : IDisposable
     private Viewport _sceneViewport;
     private int _outputWidth;
     private int _outputHeight;
+    private bool _temporalUpscale;
     private RenderTarget2D _color;
     private RenderTarget2D _motion;
     private RenderTarget2D _linearDepth;
@@ -100,41 +101,88 @@ internal sealed class PristonSceneTargets : IDisposable
 
     // Binds the scene target in place of the caller's, at the caller's target size and viewport times scale (temporal
     // only; 1 otherwise).
-    public void Begin(int multiSampleCount, bool temporal, bool prepass = false, float scale = 1f)
-    {
-        _callerTargets.Save(_device);
-        _callerViewport = _device.Viewport;
-        int width;
-        int height;
-        if (_callerTargets.First is { } target)
-        {
-            width = target.Width;
-            height = target.Height;
-        }
-        else
-        {
-            var parameters = _device.PresentationParameters;
-            width = parameters.BackBufferWidth;
-            height = parameters.BackBufferHeight;
-        }
+public void Begin(
+    int multiSampleCount,
+    bool temporal,
+    bool prepass = false,
+    int scalePercent = 100,
+    float scale = 1f)
+{
+    _callerTargets.Save(_device);
+    _callerViewport = _device.Viewport;
+    _sceneViewport = _callerViewport;
 
-        _outputWidth = Math.Max(width, 1);
-        _outputHeight = Math.Max(height, 1);
-        // The resolve maps the whole output onto the whole scene, so only a viewport covering its target is scaled.
-        var whole = _callerViewport.X == 0 && _callerViewport.Y == 0 && _callerViewport.Width == _outputWidth
-            && _callerViewport.Height == _outputHeight;
-        scale = temporal && whole ? Math.Clamp(scale, ClientSettings.MinRenderScale / 100f, 1f) : 1f;
-        var sceneWidth = Math.Max(1, (int)MathF.Round(_outputWidth * scale));
-        var sceneHeight = Math.Max(1, (int)MathF.Round(_outputHeight * scale));
-        _sceneViewport = sceneWidth == _outputWidth && sceneHeight == _outputHeight
-            ? _callerViewport
-            : new Viewport(0, 0, sceneWidth, sceneHeight, _callerViewport.MinDepth, _callerViewport.MaxDepth);
-        var samples = temporal || prepass ? 0 : multiSampleCount;
-        EnsureTargets(sceneWidth, sceneHeight, samples, temporal, prepass && samples == 0);
-        _device.SetRenderTarget(_color);
-        _device.Viewport = _sceneViewport;
-        Active = true;
+    int width;
+    int height;
+
+    if (_callerTargets.First is { } target)
+    {
+        width = target.Width;
+        height = target.Height;
     }
+    else
+    {
+        var parameters = _device.PresentationParameters;
+        width = parameters.BackBufferWidth;
+        height = parameters.BackBufferHeight;
+    }
+
+    _outputWidth = Math.Max(width, 1);
+    _outputHeight = Math.Max(height, 1);
+
+    var whole = _callerViewport.X == 0
+        && _callerViewport.Y == 0
+        && _callerViewport.Width == _outputWidth
+        && _callerViewport.Height == _outputHeight;
+
+    scale = temporal && whole
+        ? Math.Clamp(scale, ClientSettings.MinRenderScale / 100f, 1f)
+        : 1f;
+
+    _temporalUpscale = temporal && whole && scale < 1f;
+
+    int sceneWidth = _outputWidth;
+    int sceneHeight = _outputHeight;
+
+    if (_temporalUpscale)
+    {
+        sceneWidth = Math.Max(
+            1, (int)MathF.Round(_outputWidth * scale));
+
+        sceneHeight = Math.Max(
+            1, (int)MathF.Round(_outputHeight * scale));
+    }
+    else if (whole && _device.RenderTargetCount == 0)
+    {
+        sceneWidth = SceneRenderScale.Dimension(
+            _outputWidth, scalePercent);
+
+        sceneHeight = SceneRenderScale.Dimension(
+            _outputHeight, scalePercent);
+    }
+
+    _sceneViewport =
+        sceneWidth == _outputWidth && sceneHeight == _outputHeight
+        ? _callerViewport
+        : new Viewport(
+            0, 0, sceneWidth, sceneHeight,
+            _callerViewport.MinDepth,
+            _callerViewport.MaxDepth);
+
+    var samples = temporal || prepass ? 0 : multiSampleCount;
+
+    EnsureTargets(
+        sceneWidth,
+        sceneHeight,
+        samples,
+        temporal,
+        prepass && samples == 0);
+
+    _device.SetRenderTarget(_color);
+    _device.Viewport = _sceneViewport;
+    Active = true;
+}
+
 
     // The scene's viewport: the caller's, scaled with the scene.
     public Viewport Viewport => _sceneViewport;
@@ -227,25 +275,52 @@ internal sealed class PristonSceneTargets : IDisposable
 
     // Resolves the scene (temporal resolve when on), runs the post chain and writes the display image into the caller's
     // targets over the caller's viewport.
-    public void Compose(in PristonPostFrame frame, in PristonTemporalFrame temporal, PristonFrameProfiler profiler)
+ public void Compose(
+    in PristonPostFrame frame,
+    in PristonTemporalFrame temporal,
+    PristonFrameProfiler profiler)
+{
+    if (!Active)
     {
-        if (!Active)
-        {
-            return;
-        }
-
-        Active = false;
-        Texture2D scene = _color;
-        if (_motion is not null)
-        {
-            profiler?.Begin(RenderSection.Temporal);
-            scene = _temporal.Resolve(_color, _motion, temporal, _outputWidth, _outputHeight);
-            profiler?.End(RenderSection.Temporal);
-        }
-
-        _post.Profiler = profiler;
-        _post.Process(scene, frame with { SourceRect = SourceRect(_callerViewport, scene.Width, scene.Height), Viewport = _callerViewport }, _bindCaller);
+        return;
     }
+
+    Active = false;
+
+    Texture2D scene = _color;
+    var sourceViewport = _sceneViewport;
+
+    if (_motion is not null)
+    {
+        profiler?.Begin(RenderSection.Temporal);
+
+        scene = _temporal.Resolve(
+            _color,
+            _motion,
+            temporal,
+            _temporalUpscale ? _outputWidth : _color.Width,
+            _temporalUpscale ? _outputHeight : _color.Height);
+
+        if (_temporalUpscale)
+        {
+            sourceViewport = _callerViewport;
+        }
+
+        profiler?.End(RenderSection.Temporal);
+    }
+
+    _post.Profiler = profiler;
+
+    _post.Process(
+        scene,
+        frame with
+        {
+            SourceRect = SourceRect(
+                sourceViewport, scene.Width, scene.Height),
+            Viewport = _callerViewport
+        },
+        _bindCaller);
+}
 
     public void InvalidateHistory() => _temporal.Invalidate();
 
@@ -272,6 +347,7 @@ internal sealed class PristonSceneTargets : IDisposable
         _normals = null;
         // PreserveContents: MonoGame clears a DiscardContents target whenever it is bound, which would open a render
         // pass (and waste a clear) on every rebind inside the frame; the scene is filled explicitly instead.
+        var supportedSamples = _device.GetSupportedRenderTarget2DMultiSampleCount(SurfaceFormat.HalfVector4, PristonDepth.Format, multiSampleCount);
         _color = new RenderTarget2D(
             _device,
             width,
@@ -279,7 +355,7 @@ internal sealed class PristonSceneTargets : IDisposable
             false,
             SurfaceFormat.HalfVector4,
             PristonDepth.Format,
-            multiSampleCount,
+            supportedSamples,
             RenderTargetUsage.PreserveContents);
         _requestedSamples = multiSampleCount;
         if (temporal)

@@ -38,9 +38,19 @@ the in-game Settings panel, and how a change reaches the display, the renderer a
   settings in a per-user profile folder. `PristonTale --settings PATH` uses another file (`Client/PristonTale/Program.cs`).
   A missing file is created with every key at its default.
 - JSON: camelCase property names, case-sensitive, indented on save. Enums are written and read by name.
+  `ClientSettingsJsonContext` supplies generated metadata for load and save; missing fields are supplemented from
+  a default `ClientSettings` before deserialization. Explicit current values and the strict unknown-member check
+  are preserved.
+  The known older mobile fields `mobileResolution` (High/Medium/Low or 0/1/2) and `mobileRealisticSky` supply
+  `sceneScalePercent` (100/75/50) and `realisticSky` only when the current keys are absent. The old boolean
+  `depthPrepass` and `cameraSceneryCollision` are accepted but no longer configure the renderer or camera.
+  Malformed legacy values are refused. No other unknown fields are accepted.
+- The Android host owns the surface extent and orientation. It retains desktop window preferences without applying
+  or updating them from surface resize events. Its settings panel starts at VSync; scene quality and audio settings
+  use the same contracts and save path as desktop. Desktop display previews and confirmation remain unchanged.
 - Load (`ClientSettingsStore.Load`, on the main thread before the window is created):
   - no file: defaults, and the defaults are queued for saving;
-  - `version` other than 1, malformed JSON, `null`, or **any unknown property** (`UnmappedMemberHandling.Disallow`, so a
+  - `version` other than 1, malformed JSON, `null`, or **an unknown property outside the legacy set above** (`UnmappedMemberHandling.Disallow`, so a
     typo such as `maxFPS` counts): defaults are used, the error is logged (the panel says "Settings need
     attention"), and the store turns read-only so the user's file is never overwritten in that session;
   - otherwise the document is deserialized (missing fields take their defaults) and `Validate` replaces each invalid
@@ -83,13 +93,35 @@ renderer through `PresentationSettings.ApplyRendering` and apply at once.
 
 ### Rendering
 
+`sceneScalePercent` (int, default 100; 25, 50, 75 or 100) scales the full back-buffer HDR scene, not the output or HUD.
+Selecting a preset in Android Settings uses `MobileGraphicsPolicy`: Low sets 50%, 30 FPS, classic sky, no weather,
+shadows, IBL, automatic exposure or colour grade; Medium sets 75%, 60 FPS, classic sky and no IBL; High and Ultra
+set 100%, 60 FPS and the physical sky. Other preset fields come from `WithQuality`. A saved file is not changed
+until the user selects a preset. The desktop preset path is unchanged. Individual fields remain editable.
+`mobileLeftX`, `mobileLeftY`, `mobileRightX`, `mobileRightY` (finite floats, default 0, clamped to -1..1) move the
+control groups relative to the short side of the viewport, further clamped to each group's screen area.
+`performanceTelemetry` (bool, default false) enables numeric Android frame samples; More > Menu > Metrics toggles it and displays FPS/frame timing on mobile.
+
+`mobileControlSize` (80, 90 or 100; default 100) scales controls within their slots. `mobileControlOpacity`
+(40, 55, 70, 85 or 100; default 100) scales their drawing opacity. `mobilePositions` stores named per-control
+normalized offsets, default zero. Each component is clamped to -1..1 and invalid values become zero.
+`mobilePositions.minimap` stores the map offset from its default position, normalized separately by viewport width and height;
+the map and its title stay inside the viewport. `mobileLeftHanded` (default false) reflects the sticks and direct shortcuts horizontally, not the independently placed map.
+
+The mobile skill shortcut profiles live beside `client-settings.json` in `mobile-skill-shortcuts.json`. The object
+maps `class:characterName` to an array of `{index, skillId, side}` entries, with index 0..7 and side Left or Right.
+The client validates learned skills and permitted sockets on restore. Writes are atomic and queued outside the frame;
+a malformed existing profile file is preserved rather than overwritten.
+
+
 | Field | Type, default | Valid values (else default) | Panel | Effect |
 |---|---|---|---|---|
 | `quality` | `High` (default), `Low`, `Medium`, `Ultra`, `Custom` | defined enum | yes (Graphics quality) | Label of the preset the fields came from. The panel applies a preset with `WithQuality`; editing any preset field in the panel sets `Custom`. Loading a file never applies a preset. |
 | `antiAliasing` | `Taa` (default), `Off`, `Fxaa`, `Smaa`, `Msaa` | defined enum | yes | `Taa`: jittered projection, motion vectors (skinned actors from their previous pose), history resolve. `Msaa`: multisampled HDR scene, no depth pre-pass. `Fxaa`/`Smaa`: 1x filter on the 8-bit display image. |
-| `renderScale` | int percent, `100` | 50-100 | yes (Render scale: 50, 67, 75, 85, 100) | Share of the output's width and height the scene renders at with `Taa` (100 otherwise): the temporal resolve reconstructs the output size from the jittered frames (`PostTemporal.fx` `Upscale`) before bloom, exposure and the display transform, and the scene's surfaces take a texture LOD bias of log2 of the scale so they keep the output's detail. A viewport smaller than its target renders at 100. Not part of the presets. Render benchmark, Ricarten with 600 actors on a GTX 1050 Ti at 1920x1080: 79 FPS at 100, 96 at 75, 114 at 50 (noon). |
-| `multiSampleCount` | int, `4` | 0, 2, 4, 8 | label only | Samples of the HDR scene with `antiAliasing` `Msaa` only; the renderer clamps to 2-4 (`PristonRenderer.ApplyQuality`). Also a Display field: a change goes through confirmation. |
-| `autoExposure` | bool, `true` | | | GPU histogram and adaptation; `false` holds the light model's incident reading. |
+| `renderScale` | int percent, `100` | 50-100 | yes (Render scale: 50, 67, 75, 85, 100) | Temporal rendering scale When TAA is enabled and `renderScale` is below 100,
+temporal upscaling takes priority over `sceneScalePercent`.
+The two scales are not multiplied together.. Otherwise, full back-buffer rendering can use `sceneScalePercent`. Temporal upscaling reconstructs the output resolution before post-processing. Not part of the presets. |
+| `multiSampleCount` | int, `4` | 0, 2, 4, 8 | label only | Samples of the HDR scene with `antiAliasing` `Msaa` only; the renderer clamps to 2-4 (`PristonRenderer.ApplyQuality`) and the scene target selects a supported count or zero. Also a Display field: a change goes through confirmation. || `autoExposure` | bool, `true` | | | GPU histogram and adaptation; `false` holds the light model's incident reading. |
 | `exposureCompensation` | float stops, `0` | finite, -3 to 3 | | Added to the automatic or fixed exposure. |
 | `tonemapper` | `PbrNeutral` (default), `AgX`, `Aces` | defined enum | | Display transform of the final pass. |
 | `bloom` | `High` (default), `Low`, `Off` | defined enum | | Bloom pyramid mixed at 5 % (High) or 3 % (Low). |

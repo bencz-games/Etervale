@@ -11,6 +11,7 @@ public abstract class GameScreen : IDisposable
     protected ScreenContext Context { get; }
 
     public virtual string StatusText => string.Empty;
+    public virtual PristonTale.Engine3D.Diagnostics.ClientRenderMetrics? RenderMetrics => null;
 
     // The pointer this screen shows after its update.
     public virtual HudCursorKind Cursor => HudCursorKind.Default;

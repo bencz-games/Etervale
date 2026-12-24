@@ -57,12 +57,21 @@ Every change is marked `Etervale fork` in the source and has a document in `../i
   in one pass under one state key and a constant buffer copies a scalar or vector array one span per element;
   `ConstantBuffer.SetData` takes an `Array`, and the two files' inherited `TODO` notes are resolved.
 
+- `Graphics/GraphicsResource.cs` and `Graphics/GraphicsDevice.cs` (issue 025):
+  GC finalization is deferred to the graphics thread; explicit disposal remains synchronous.
+
+- Native sampler bindings (issue 027): disposing a custom sampler restores the collection's default
+  and retires the native handle after GPU completion.
+
+- `Content/ContentTypeReaderManager.cs` (issue 035): built-in XNB readers match version-independent type names and
+  use direct factories; the desktop reflection fallback is disabled in trimmed applications unless explicitly enabled.
+
 **The fork's additions:**
 - `Platform/Native/Graphics.Interop.Etervale.cs`: the P/Invokes of the runtime fork's own exports, and the interface
   version check that runs before anything else (`MGG.EnsureRuntimeVersion`, issue 002).
 - `GraphicsDevice.BeginFrameCapture`/`TryPopFrame`/`EndFrameCapture`, `PresentedFrame` (`Graphics/GraphicsDevice.FrameCapture.cs`,
   issue 003): the presented frames read back without synchronising.
-- `GpuTimestampPool` (`Graphics/GpuTimestampPool.cs`, issue 004): GPU timestamps in the frame's command buffer.
+- `GpuTimestampPool` (`Graphics/GpuTimestampPool.cs`, issue 004): GPU timestamps and elapsed pairs in the frame's command buffer (issue 022).
 - Compute and storage images (issue 005): `ShaderStage.Compute`; `EffectPass.IsCompute`, `ThreadGroupSizeX/Y/Z` and the
   compute `Apply`, which checks every storage parameter against the shader's declaration; `GraphicsDevice.Dispatch`,
   `DispatchIndirect`, `ComputeTextures`, `ComputeSamplerStates` (`Graphics/GraphicsDevice.Compute.cs`);

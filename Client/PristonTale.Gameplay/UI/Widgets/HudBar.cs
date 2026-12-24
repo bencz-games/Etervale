@@ -123,12 +123,35 @@ public sealed class HudBar
         return string.Create(CultureInfo.InvariantCulture, $"EXP: {thousandths / 1000}.{thousandths % 1000:000}%");
     }
 
+    internal static Rectangle MobileCentralSource => new(288, 472, 285, 128);
+
+    internal void DrawMobileCentral(HudPainter painter, OwnerState state, HudBarView view)
+    {
+        var source = MobileCentralSource;
+        painter.Sprite(HudArt.Menu1, source.X, source.Y);
+        DrawCentralContents(painter, 0, state, view);
+    }
+
     public void Draw(HudPainter painter, HudLayout layout, OwnerState state, HudBarView view)
     {
         var y = layout.BottomOffset;
         painter.Sprite(HudArt.Menu1, 288, 472 + y);
         painter.Sprite(HudArt.Menu2, 544, 536 + y);
         DrawGrow(painter, layout);
+        DrawCentralContents(painter, y, state, view);
+        if (!view.Running)
+        {
+            painter.Sprite(HudArt.Walk, 575, 565 + y);
+        }
+        if (view.MapVisible)
+        {
+            painter.Sprite(HudArt.MapOn, 575 + 48, 565 + y);
+        }
+        DrawButtons(painter, layout, view);
+    }
+
+    private static void DrawCentralContents(HudPainter painter, int y, OwnerState state, HudBarView view)
+    {
         painter.Sprite(HudArt.PotionBack, 495, 565 + y);
         if (state is not null)
         {
@@ -159,18 +182,6 @@ public sealed class HudBar
 
         DrawSocket(painter, Socket(false), y, view.LeftSkill);
         DrawSocket(painter, Socket(true), y, view.RightSkill);
-
-        if (!view.Running)
-        {
-            painter.Sprite(HudArt.Walk, 575, 565 + y);
-        }
-
-        if (view.MapVisible)
-        {
-            painter.Sprite(HudArt.MapOn, 575 + 48, 565 + y);
-        }
-
-        DrawButtons(painter, layout, view);
     }
 
     public void DrawHoverText(HudPainter painter, HudLayout layout, OwnerState state, Point pointer)

@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Android/EtervaleAndroidGame/GameSessionWorker.cs" Link="Android/GameSessionWorker.cs" />
     <EmbeddedResource Include="Fixtures/class-skill-source.json" />
     <EmbeddedResource Include="Fixtures/job-head-source.json" />
     <ProjectReference Include="../../Client/PristonTale.Gameplay/PristonTale.Gameplay.csproj" />

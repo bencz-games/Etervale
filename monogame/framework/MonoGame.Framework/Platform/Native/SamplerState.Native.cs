@@ -32,6 +32,9 @@ public partial class SamplerState
 
     internal unsafe MGG_SamplerState* GetHandle(GraphicsDevice device)
     {
+        if (IsDisposed)
+            throw new ObjectDisposedException(nameof(SamplerState));
+
         Debug.Assert(GraphicsDevice == device, "The state was created for a different device!");
 
         if (Handle != null)
@@ -56,6 +59,11 @@ public partial class SamplerState
 
     partial void PlatformDispose()
     {
+        // Replace managed bindings before retiring their native handle.
+        var device = GraphicsDevice;
+        device?.SamplerStates?.ReplaceDisposedSampler(this);
+        device?.VertexSamplerStates?.ReplaceDisposedSampler(this);
+        device?.ComputeSamplerStates?.ReplaceDisposedSampler(this);
         Destroy();
     }
 }

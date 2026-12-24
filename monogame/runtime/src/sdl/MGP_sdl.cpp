@@ -9,6 +9,106 @@
 #include <SDL.h>
 #include <cstdlib>
 
+#if defined(__ANDROID__)
+#include <SDL_vulkan.h>
+#include <array>
+
+namespace
+{
+    // Etervale fork (issue 032): both SDL polling and the consumer run on the game thread.
+    struct AndroidTouchEvent
+    {
+        int type;
+        int64_t device;
+        int64_t finger;
+        float x;
+        float y;
+    };
+
+    constexpr size_t AndroidTouchCapacity = 512;
+    std::array<AndroidTouchEvent, AndroidTouchCapacity> androidTouches;
+    size_t androidTouchHead = 0;
+    size_t androidTouchCount = 0;
+
+    void ResetAndroidTouch()
+    {
+        androidTouchHead = 0;
+        androidTouchCount = 1;
+        androidTouches[0] = {4, 0, 0, 0, 0};
+    }
+
+    void RecordAndroidTouch(const SDL_Event& event)
+    {
+        if (event.type == SDL_APP_WILLENTERBACKGROUND || event.type == SDL_APP_DIDENTERBACKGROUND ||
+            (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST))
+        {
+            ResetAndroidTouch();
+            return;
+        }
+        if (event.type != SDL_FINGERDOWN && event.type != SDL_FINGERMOTION && event.type != SDL_FINGERUP)
+            return;
+        const auto& finger = event.tfinger;
+        if (SDL_GetTouchDeviceType(finger.touchId) != SDL_TOUCH_DEVICE_DIRECT)
+            return;
+        const int type = event.type == SDL_FINGERDOWN ? 1 : event.type == SDL_FINGERMOTION ? 2 : 3;
+        const AndroidTouchEvent value = {type, static_cast<int64_t>(finger.touchId), static_cast<int64_t>(finger.fingerId), finger.x, finger.y};
+        if (type == 2 && androidTouchCount != 0)
+        {
+            auto& previous = androidTouches[(androidTouchHead + androidTouchCount - 1) % AndroidTouchCapacity];
+            if (previous.type == 2 && previous.device == value.device && previous.finger == value.finger)
+            {
+                previous = value;
+                return;
+            }
+        }
+        if (androidTouchCount == AndroidTouchCapacity)
+            ResetAndroidTouch();
+        androidTouches[(androidTouchHead + androidTouchCount) % AndroidTouchCapacity] = value;
+        ++androidTouchCount;
+    }
+}
+
+MG_EXPORT int Etervale_Android_PopTouch(int* type, int64_t* device, int64_t* finger, float* x, float* y)
+{
+    if (!type || !device || !finger || !x || !y || androidTouchCount == 0)
+        return 0;
+    const auto& event = androidTouches[androidTouchHead];
+    *type = event.type;
+    *device = event.device;
+    *finger = event.finger;
+    *x = event.x;
+    *y = event.y;
+    androidTouchHead = (androidTouchHead + 1) % AndroidTouchCapacity;
+    --androidTouchCount;
+    return 1;
+}
+
+MG_EXPORT void Etervale_Android_StartTextInput()
+{
+    SDL_StartTextInput();
+}
+
+MG_EXPORT void Etervale_Android_StopTextInput()
+{
+    SDL_StopTextInput();
+}
+
+MG_EXPORT int Etervale_Android_GetDrawableSize(int* width, int* height)
+{
+    if (!width || !height)
+        return 0;
+    *width = 0;
+    *height = 0;
+    SDL_Window* window = SDL_GetKeyboardFocus();
+    if (!window)
+        window = SDL_GetMouseFocus();
+    if (!window)
+        return 0;
+    SDL_Vulkan_GetDrawableSize(window, width, height);
+    return *width > 0 && *height > 0;
+}
+#endif
+
 #if _WIN32
 #include <combaseapi.h>
 #endif
@@ -231,6 +331,9 @@ MGP_Platform* MGP_Platform_Create(MGGameRunBehavior& behavior)
 
 	behavior = MGGameRunBehavior::Synchronous;
 
+#if defined(__ANDROID__)
+    ResetAndroidTouch();
+#endif
 	auto platform = new MGP_Platform();
 	return platform;
 }
@@ -434,6 +537,13 @@ mgbyte MGP_Platform_PollEvent(MGP_Platform* platform, MGP_Event& event_)
 
     while (SDL_PollEvent(&ev) == 1)
     {
+#if defined(__ANDROID__)
+        RecordAndroidTouch(ev);
+        if (ev.type == SDL_MOUSEMOTION && ev.motion.which == SDL_TOUCH_MOUSEID)
+            continue;
+        if ((ev.type == SDL_MOUSEBUTTONDOWN || ev.type == SDL_MOUSEBUTTONUP) && ev.button.which == SDL_TOUCH_MOUSEID)
+            continue;
+#endif
         // TODO: We cannot call SDL_GetTicks64 as it is different from
         // SDL_GetTicks() and controller and keyboard events return SDL_GetTicks().
         event_.Timestamp = SDL_GetTicks();
@@ -651,6 +761,18 @@ mgbyte MGP_Platform_PollEvent(MGP_Platform* platform, MGP_Event& event_)
                 event_.Type = MGEventType::WindowResized;
                 event_.Window.Data1 = ev.window.data1;
                 event_.Window.Data2 = ev.window.data2;
+#if defined(__ANDROID__)
+                if (auto* window = SDL_GetWindowFromID(ev.window.windowID))
+                {
+                    int width = 0, height = 0;
+                    SDL_Vulkan_GetDrawableSize(window, &width, &height);
+                    if (width > 0 && height > 0)
+                    {
+                        event_.Window.Data1 = width;
+                        event_.Window.Data2 = height;
+                    }
+                }
+#endif
                 return true;
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
@@ -831,6 +953,14 @@ static mgbyte MGP_Window_CreateNativeWindowInternal(
 
     title = title ? title : "";
 
+#if defined(__ANDROID__)
+    SDL_DisplayMode display = {};
+    if (SDL_GetCurrentDisplayMode(0, &display) == 0 && display.w > 0 && display.h > 0)
+    {
+        width = display.w;
+        height = display.h;
+    }
+#endif
 	window->window = SDL_CreateWindow((const char*)title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, flags);
 
 	if (window->window == nullptr)
@@ -976,7 +1106,7 @@ void MGP_Window_Destroy(MGP_Window* window)
 	assert(window != nullptr);
 	assert(window->platform != nullptr);
 
-	if(window->window != nullptr);
+	if (window->window != nullptr)
 	    SDL_DestroyWindow(window->window);
 
     if (window->retiredWindow != nullptr)

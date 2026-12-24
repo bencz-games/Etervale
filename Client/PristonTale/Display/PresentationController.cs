@@ -36,7 +36,11 @@ internal sealed class PresentationController
         _graphics = graphics;
         _window = window;
         _display = new DisplayController(graphics, window, ConsoleClientLog.Instance);
-        DisplayController.DescribeOptions(shared);
+        if (!shared.SurfaceOwnedDisplay)
+        {
+            DisplayController.DescribeOptions(shared);
+        }
+
         // The saved display was confirmed when it was chosen, so it applies without asking again; a failing first apply
         // falls back to the defaults (Apply).
         _accepted = shared.Requested;
@@ -51,7 +55,7 @@ internal sealed class PresentationController
         {
             requested = requested.Validate(ConsoleClientLog.Instance);
             _shared.Requested = requested;
-            var preview = !requested.HasSameDisplay(_applied);
+            var preview = _shared.NeedsDisplayConfirmation(_applied, requested);
             Apply(requested);
             if (preview && _applied == requested)
             {
@@ -96,6 +100,16 @@ internal sealed class PresentationController
     // Every frame: a manual resize becomes the windowed size; a maximized window keeps the size it is restored to.
     public void CaptureWindowSize(int width, int height)
     {
+        if (_shared.SurfaceOwnedDisplay)
+        {
+            if (_applied is not null)
+            {
+                DescribeSurface(width, height, _applied.MultiSampleCount);
+            }
+
+            return;
+        }
+
         if (_applied is null || _applied.WindowMode != WindowMode.Windowed || _window.IsMaximized)
         {
             return;
@@ -121,7 +135,7 @@ internal sealed class PresentationController
     // restores them).
     public void CaptureWindowPlacement()
     {
-        if (_applied is null || _shared.AwaitingConfirmation || _applied.WindowMode != WindowMode.Windowed || _shared.Requested != _applied)
+        if (_shared.SurfaceOwnedDisplay || _applied is null || _shared.AwaitingConfirmation || _applied.WindowMode != WindowMode.Windowed || _shared.Requested != _applied)
         {
             return;
         }
@@ -166,14 +180,39 @@ internal sealed class PresentationController
 
     public Task CompleteAsync() => _store.CompleteAsync();
 
+    private void DescribeSurface(int width, int height, int samples)
+    {
+        if (width <= 0 || height <= 0 || (_shared.Desktop.Width == width && _shared.Desktop.Height == height && _applied?.MultiSampleCount == samples))
+        {
+            return;
+        }
+
+        _shared.Desktop = new DisplayModeOption(0, width, height, 0);
+        _shared.EffectiveDisplay = $"{width}x{height}, scene MSAA {samples}x requested";
+    }
+
+    private void ApplyDisplay(ClientSettings settings)
+    {
+        if (_shared.SurfaceOwnedDisplay)
+        {
+            _display.ApplySurface(settings);
+            var parameters = _graphics.GraphicsDevice.PresentationParameters;
+            DescribeSurface(parameters.BackBufferWidth, parameters.BackBufferHeight, settings.MultiSampleCount);
+        }
+        else
+        {
+            _shared.EffectiveDisplay = _display.Apply(settings);
+        }
+    }
+
     private void Apply(ClientSettings settings)
     {
         _shared.Requested = settings;
         try
         {
-            if (_applied is null || !settings.HasSameDisplay(_applied))
+            if (_shared.SurfaceOwnedDisplay || _applied is null || !settings.HasSameDisplay(_applied))
             {
-                _shared.EffectiveDisplay = _display.Apply(settings);
+                ApplyDisplay(settings);
             }
             else if (settings.VerticalSync != _applied.VerticalSync)
             {
@@ -191,7 +230,7 @@ internal sealed class PresentationController
             var fallback = _applied is null ? new ClientSettings() : _accepted;
             // PreparingDeviceSettings reads Requested, so rollback must publish it before ApplyChanges.
             _shared.Requested = fallback;
-            _shared.EffectiveDisplay = _display.Apply(fallback);
+            ApplyDisplay(fallback);
             _shared.ApplyRendering(fallback);
             _shared.Message = exception.Message;
             _applied = fallback;

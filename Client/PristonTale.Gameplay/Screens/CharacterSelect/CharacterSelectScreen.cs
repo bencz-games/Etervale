@@ -59,6 +59,9 @@ public sealed class CharacterSelectScreen : GameScreen
 
     private int _hoveredIndex = -1;
     private int _selectedIndex = -1;
+#if DEBUG
+    private bool _benchmarkRosterReady;
+#endif
     private bool _hoverNewCharacter;
 
     private CharacterBrood _chosenBrood;
@@ -68,6 +71,7 @@ public sealed class CharacterSelectScreen : GameScreen
     private int _faceHovered = -1;
     private int _raceHovered = -1;
     private TextInputField _nameField;
+    private bool _mobileNameInput;
 
     private enum State { CharacterSelect = 0, RaceSelect = 1, JobSelect = 2, FaceSelect = 3, Name = 4 }
     private enum Busy { None, LoadingRoster, PreparingRoster, PreparingJobLineup, Entering, Deleting, Creating }
@@ -95,7 +99,8 @@ public sealed class CharacterSelectScreen : GameScreen
 
     public override void Enter()
     {
-        _renderer = new PristonRenderer(Context.GraphicsDevice, Context.Content, Context.Log, Context.Presentation);
+        _renderer = new PristonRenderer(Context.GraphicsDevice, Context.Content, Context.Log, Context.Presentation,
+            cookedAssetRoot: Context.AssetRoot);
 
         ConfigureLighting(_renderer);
 
@@ -176,6 +181,23 @@ public sealed class CharacterSelectScreen : GameScreen
             }
         }
 
+        if (Context.PlatformInput is { } input)
+        {
+            var editingName = Context.IsWindowActive && !Context.Presentation.AwaitingConfirmation && _busy == Busy.None
+                && _state is State.FaceSelect or State.Name;
+            var viewport = Context.GraphicsDevice.Viewport;
+            var namePosition = CharSelectLayout.FaceInputPosition(viewport);
+            var nameHit = new Rectangle((int)namePosition.X - 8, (int)namePosition.Y - 8, 200, 36);
+            if (editingName && (!_mobileNameInput || Clicked(mouse) && nameHit.Contains(mouse.X, mouse.Y)))
+            {
+                input.ShowTextInput();
+            }
+            else if (!editingName && _mobileNameInput)
+            {
+                input.HideTextInput();
+            }
+            _mobileNameInput = editingName;
+        }
         _lastMouse = mouse;
         _lastKeyboard = keyboard;
     }
@@ -239,6 +261,9 @@ public sealed class CharacterSelectScreen : GameScreen
         }
 
         Context.Log.Error("[CharSelect] character-list request failed", _rosterTask.Exception?.GetBaseException());
+#if DEBUG
+        AndroidBenchmarkSession.Mark("failed_roster");
+#endif
         _rosterTask = null;
         _errorMessage = ClientText.Get("CharSelect.LoadFailed");
         _busy = Busy.None;
@@ -255,11 +280,18 @@ public sealed class CharacterSelectScreen : GameScreen
         if (_rosterPreparationTask.IsCompletedSuccessfully)
         {
             BuildCharacters(_pendingRoster);
+#if DEBUG
+            _benchmarkRosterReady = true;
+            AndroidBenchmarkSession.Mark("roster_ready");
+#endif
             _errorMessage = string.Empty;
         }
         else
         {
             Context.Log.Error("[CharSelect] roster actor preparation failed", _rosterPreparationTask.Exception?.GetBaseException());
+#if DEBUG
+            AndroidBenchmarkSession.Mark("failed_roster_assets");
+#endif
             _errorMessage = ClientText.Get("CharSelect.ModelsFailed");
         }
 
@@ -278,6 +310,24 @@ public sealed class CharacterSelectScreen : GameScreen
 
     private void UpdateCharacterSelect(MouseState mouse)
     {
+#if DEBUG
+        if (_benchmarkRosterReady && AndroidBenchmarkSession.TakeCharacter() is { } name)
+        {
+            for (var index = 0; index < _scene.RosterCount; index++)
+            {
+                if (string.Equals(_scene.RosterSummary(index).Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedIndex = index;
+                    AndroidBenchmarkSession.Mark("character_selected");
+                    BeginEnterWorld();
+                    return;
+                }
+            }
+
+            AndroidBenchmarkSession.Mark("failed_character_not_found");
+            return;
+        }
+#endif
         var cursor = new Vector2(mouse.X, mouse.Y);
         _hoveredIndex = _scene.PickRoster(cursor, Context.GraphicsDevice.Viewport);
         _hoverNewCharacter = HasFreeSlot && CharSelectLayout.NewCharHotspot(Context.GraphicsDevice.Viewport).Contains(mouse.X, mouse.Y);
@@ -397,6 +447,9 @@ public sealed class CharacterSelectScreen : GameScreen
             Context.RequestScreen(new GameplayScreen(Context, entered));
             return;
         }
+#if DEBUG
+        AndroidBenchmarkSession.Mark("failed_enter_world");
+#endif
         _errorMessage = _enterTask.IsCompletedSuccessfully
             ? ClientText.Get("CharSelect.EnterFailure." + _enterTask.Result.Failure)
             : ClientText.Get("CharSelect.Unreachable");

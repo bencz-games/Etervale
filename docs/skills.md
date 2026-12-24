@@ -161,6 +161,10 @@ A JSON array (comments and trailing commas allowed) of objects. Each object is p
 (flags enums take `"A, B"`), skill codes are hex strings or numbers. An unknown property is refused (`InvalidDataException` naming the file and the
 property).
 
+The runtime uses `SkillRuntimeJsonContext` for the two generated contracts and the known-property check.
+`GeneratedJsonDefaults` in Contracts supplies absent initializers in the registered authored records and nested arrays;
+explicit values are retained. The desktop authoring tools may still use the open-ended `SkillRuleCatalog.JsonOptions`.
+
 Conventions: `[10]` is a per-rank table with exactly ten entries (rank 1..10; validation rejects other lengths, `[]`
 means absent); `SkillRule.At` clamps the rank into the table. Distances are world units (wire scales them by 256).
 `...Tenths` are tenths of a second, `...Ms` milliseconds, percents are integer percent unless noted.

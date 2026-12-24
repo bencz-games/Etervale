@@ -1,5 +1,19 @@
 using PristonTale.Tests;
 
+if (args.Length == 2 && args[0] == "--verify-xnb-readers")
+{
+    try
+    {
+        XnbReaderTests.VerifyArchive(args[1]);
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        Console.Error.WriteLine(exception);
+        return 1;
+    }
+}
+
 if (args.Length == 2 && args[0] == "--benchmark-parsing")
 {
     BinaryReadBenchmark.Run(args[1]);

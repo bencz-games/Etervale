@@ -1,0 +1,6 @@
+/results/
+/__pycache__/
+*.csv
+*.log
+report.json
+summary.json

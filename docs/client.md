@@ -34,6 +34,7 @@ rendering internals, skill presentation and VFX data have their own documents (s
 | `Client/PristonTale.Gameplay/Combat/` | `ActorMotionController` (local motion state machine), `AttackInputController` (attack press/release and server reconcile) |
 | [`Client/PristonTale.Gameplay/UI/GameplayHud.cs`](../Client/PristonTale.Gameplay/UI/GameplayHud.cs) | In-game HUD root: windows, state, update and draw order. Partials: `.Input` (keys, click routing by priority, menu buttons and toggles, captures), `.Services` (NPC service windows and their actions, drops from the bag, icons), `.Quests` (dialog, boxes, quest window), `.Parties` (party window, request box, buttons under a player's portrait), `.PersonalShops`, `.Messages` (completed requests to the chat or the notice strip), `.HelpPet` (what the helper pet speaks of), `.Help` (the help window, the level guide and its switch) |
 | `Client/PristonTale.Gameplay/UI/` (root) | `HudLayout` (800x600 design space), `LoginPanel`/`LoginLayout`/`TextInputField`, `DisplayConfirmation` |
+| `Client/PristonTale.Gameplay/UI/Rendering/HudAtlas.cs` | Atlas manifest reader with generated metadata (`HudAtlasJsonContext`); required constructor members and unknown-member checks; staged texture upload |
 | `Client/PristonTale.Gameplay/UI/Widgets/` | Bottom bar, status window, skill tree and sockets, minimap, target frame and combat history (`HudCombat`), 3D target portrait, NPC dialog, settings panel, system menu, notices |
 | `Client/PristonTale.Gameplay/UI/Chat/` | Chat window, tabs, input line and speech bubbles (see [chat-and-gm.md](chat-and-gm.md)) |
 | `Client/PristonTale.Gameplay/UI/Help/` | The help window and the game guide: `HudHelpWindow` (help, guide list, guide page), `LevelGuideBook` (the guide's data), `HudLevelGuide` (the level guide's notice and summary), `HudHelpArt` |
@@ -65,7 +66,9 @@ rendering internals, skill presentation and VFX data have their own documents (s
 4. `GameClient.LoadContent` loads, synchronously on the game thread: the UI font, `HudAtlas.LoadBootstrap`,
    `PristonSkyLibrary.LoadBootstrap`, `EffectLibrary.LoadBootstrap`, `PristonAudioLibrary.LoadBootstrap`. It then
    creates the single `GameServerConnection` (not connected yet), the `ScreenContext` and the first screen,
-   `OpeningScreen`.
+   `OpeningScreen`. The `[Bootstrap]` log separates the UI, sky, effects initialization, audio and opening phases,
+   with the atlas and sky texture payloads in bytes. Effects initialization starts worker preparation; the phase is
+   not the time for all effects to finish.
 
 ### Asset discovery
 
@@ -425,13 +428,18 @@ master, a message box) holds the player: `GameScene.MovementLocked` stops a walk
 Keys are polled with `Keyboard.GetState()` and edge-detected against the previous frame per consumer. Typed characters
 come from the window's text input (`Game1` to `GameClient.TypeCharacter` to `ScreenContext.TypedText`) and reach
 `TextInputField` on the login and name forms and the chat input line.
+An Android host supplies `IClientPlatformInput` on the game thread. `TouchPointer` adapts one direct contact to the
+existing pointer consumers, preserving down/up edges and drawable coordinates. Screen changes discard queued touches
+and text. Login fields explicitly request the native keyboard when tapped; a desktop host has no platform adapter.
 
 ## HUD and windows
 
-- Layout: the HUD is authored in 800x600 logical units. `HudLayout.Create` picks the largest integer scale that fits;
+- Layout: the HUD is authored in 800x600 logical units. On desktop `HudLayout.Create` picks the largest integer scale that fits;
+  the mobile gameplay host uses a fractional fit and centered panels with a large Back control;
   bottom-anchored elements move down by `BottomOffset`, right-anchored ones right by `RightOffset`. Convert the mouse
-  with `HudLayout.ToLogical`.
-- `HudPainter` draws original sprites at the integer scale with point sampling and queues text into a linear-filtered
+  with `HudLayout.ToLogical`. The mobile minimap uses a persisted independent offset, with shared drawing and touch bounds.
+  Mobile diagnostics are horizontally centered within inset viewport bounds.
+- `HudPainter` draws original sprites at the layout scale with point sampling and queues text into a linear-filtered
   pass; call `Flush` before drawing a layer that must cover earlier text.
 - Draw order (`GameplayHud.Draw`): drop names, name plates, speech bubbles, minimap, target frame, chat window (shrunk while a side window is
   open), status / skills / inventory windows (they share one screen area; opening one closes the others, `OpenOnly`),
@@ -440,6 +448,8 @@ come from the window's text input (`Game1` to `GameClient.TypeCharacter` to `Scr
 - Server results reach the HUD as counters: controllers increment `Completions` and set `Message` and `LastOk`;
   `ForwardMessages` shows each new refusal once as a notice and each confirmation as a chat server line; skill notices
   go to the chat, quest hints to its assistant tab ([chat-and-gm.md](chat-and-gm.md#client-chat-window)).
+  A refused mobile inventory reply logs its action, expected and reply revisions, slot, destination, item kind,
+  catalog key and the costume page shown when the request was sent. It does not log accounts or unique item identities.
 - Inventory (`HudInventoryController`), carried as in the original: a left click picks an item up (an equipped one is
   taken off first; nothing is picked up while the player swings or casts) and it follows the cursor, centred; the next
   click sets it down where `HudInventoryPlacement` says: on the bag as `HudGridPlacement` (the original's 22-pixel item

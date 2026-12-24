@@ -10,9 +10,9 @@ public sealed class EffectLibrary : IDisposable
 {
     private readonly PristonTextureLoader _textures;
 
-    private EffectLibrary(GraphicsDevice device, IClientLog log)
+    private EffectLibrary(GraphicsDevice device, IClientLog log, string assetRoot)
     {
-        _textures = new PristonTextureLoader(device, log);
+        _textures = new PristonTextureLoader(device, log, cookedAssetRoot: assetRoot);
         _textures.Initialize();
     }
 
@@ -21,7 +21,7 @@ public sealed class EffectLibrary : IDisposable
 
     public static EffectLibrary LoadBootstrap(GraphicsDevice device, ContentManager content, string assetRoot, IClientLog log)
     {
-        var library = new EffectLibrary(device, log);
+        var library = new EffectLibrary(device, log, assetRoot);
         try
         {
             library.Vfx = new VfxContent(device, content, library._textures, assetRoot, log);

@@ -105,7 +105,21 @@ public static class AssetFiles
             return null;
         }
 
-        foreach (var entry in Directory.EnumerateFileSystemEntries(current).Order(StringComparer.Ordinal))
+        // An exact child may be accessible even when listing its parent is forbidden (Android app storage).
+        // A directory can also disappear or be hidden by the platform between Exists and enumeration.
+        // Neither case supplies discoverable alternative spellings; let the caller try other branches.
+        string[] entries;
+        try
+        {
+            entries = Directory.GetFileSystemEntries(current);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+
+        Array.Sort(entries, StringComparer.Ordinal);
+        foreach (var entry in entries)
         {
             if (entry != direct && string.Equals(Path.GetFileName(entry), parts[index], StringComparison.OrdinalIgnoreCase)
                 && Walk(entry, parts, index + 1) is { } found)

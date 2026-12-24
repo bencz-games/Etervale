@@ -1,6 +1,8 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using PristonTale.Assets;
 using PristonTale.Contracts.Characters;
+using PristonTale.Contracts.Texts;
 using PristonTale.Engine3D.Equipment;
 using PristonTale.Gameplay.UI;
 using PristonTale.Gameplay.UI.Inventory;
@@ -27,6 +29,7 @@ internal static class CostumeTests
         yield return ("a worn costume draws its body over the armour's for each class row", LooksAsync);
         yield return ("the roster and the player description carry the worn costume", WireAsync);
         yield return ("the costume page covers the hand and armour slots with the costume slot", InventoryPageAsync);
+        yield return ("the centered mobile costume page sends commands accepted by the shared inventory rules", MobilePageAsync);
     }
 
     private static ItemDefinition Def(string key) => WorldDataFactory.ToItemDefinition(ItemRecords.Blank(key));
@@ -211,6 +214,58 @@ internal static class CostumeTests
         var owner = new byte[OwnerStatusPacket.Size];
         var read = OwnerStatusPacket.Read(owner.AsSpan(0, status.Write(owner)));
         Assert.True(read.CostumeShown && read.WeaponSet == 1 && read.BagPage == 1, "the owner status lost the shown costume");
+        return Task.CompletedTask;
+    }
+
+    private static Task MobilePageAsync()
+    {
+        foreach (var size in new[] { new Point(2400, 1080), new Point(1080, 2400), new Point(1280, 720) })
+        {
+            var layout = HudLayout.Create(size.X, size.Y, mobile: true);
+            var origin = HudInventoryLayout.PanelOrigin(layout);
+            var character = new CharacterClassRegistry().CreatePlayer(PlayerClass.Fighter, "Wardrobe", 50);
+            var armour = new ItemInstance(Def("DA108"));
+            var costume = new ItemInstance(Def("DA131"));
+            character.Equip(EquipmentSlot.Armor, armour);
+            Assert.True(character.Inventory.TryPlaceFirstFree(costume), "costume did not fit the bag");
+            InventoryCommand? sent = null;
+            var controller = new HudInventoryController(null!, command =>
+            {
+                sent = command;
+                var ok = InventoryCommands.Apply(character, command);
+                return Task.FromResult(new InventoryOutcome(ok, character.InventoryRevision, GameText.None));
+            });
+
+            void Pointer(Rectangle bounds, ButtonState left)
+            {
+                var physical = layout.ToPhysical(bounds).Center;
+                var mouse = new MouseState(physical.X, physical.Y, 0, left, ButtonState.Released,
+                    ButtonState.Released, ButtonState.Released, ButtonState.Released);
+                controller.Update(OwnerState.Capture(character), layout, true, default, mouse);
+            }
+
+            var button = HudInventoryLayout.CostumeButton(origin);
+            Pointer(button, ButtonState.Pressed);
+            Assert.True(sent is { Action: InventoryAction.ShowCostume, Destination: 1 } && character.CostumeShown,
+                "the mobile page button did not send a valid show command");
+            Pointer(button, ButtonState.Released);
+            var owned = OwnedItemView.Find(OwnerState.Capture(character).Items, costume.InstanceId);
+            Assert.True(owned is { InBag: true }, "costume not visible in the bag");
+            var bagItem = HudInventoryLayout.Bounds(origin, owned!);
+            Pointer(bagItem, ButtonState.Pressed);
+            Assert.True(controller.Dragging == costume.InstanceId, "the centered bag did not pick the costume up");
+            var slot = HudInventoryLayout.Equipment(origin, (int)EquipmentSlot.Costume);
+            Pointer(slot, ButtonState.Released);
+            Pointer(slot, ButtonState.Pressed);
+            Assert.True(sent is { Action: InventoryAction.Equip, Slot: EquipmentSlot.Costume }
+                && character.GetEquipped(EquipmentSlot.Costume)?.InstanceId == costume.InstanceId
+                && character.GetEquipped(EquipmentSlot.Armor)?.InstanceId == armour.InstanceId, "the mobile costume slot displaced armour or refused the costume");
+            Pointer(slot, ButtonState.Released);
+            Pointer(button, ButtonState.Pressed);
+            Assert.True(sent is { Action: InventoryAction.ShowCostume, Destination: 0 } && !character.CostumeShown,
+                "the mobile page could not hide the costume");
+        }
+
         return Task.CompletedTask;
     }
 

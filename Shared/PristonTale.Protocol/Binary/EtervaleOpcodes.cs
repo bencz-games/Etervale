@@ -118,4 +118,6 @@ public static class EtervaleOpcodes
     public const uint CharacterCommand = 0x45540F04;
     public const uint CharacterResult = 0x45540F05;
     public const uint Heartbeat = 0x45540F06;
+    // Optional registration extension supported by the historical fork servers.
+    public const uint RegisterAccount = 0x45540F07;
 }

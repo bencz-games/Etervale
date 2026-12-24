@@ -32,7 +32,7 @@ public sealed partial class GameScene
             return;
         }
 
-        var held = trace.RightButton ? mouse.RightButton == ButtonState.Pressed : mouse.LeftButton == ButtonState.Pressed;
+        var held = ActionHeld(mouse, trace.RightButton);
         var code = trace.RightButton ? RightSkill : LeftSkill;
         if (!held && !trace.Automatic || !_remote.TryGetTarget(trace.TargetId, out _, out var dead) || dead
             || !SkillRuleCatalog.TryGet(code, out var rule) || rule.Target != SkillTarget.Enemy)
@@ -41,7 +41,7 @@ public sealed partial class GameScene
             return;
         }
 
-        if (WorldClicksBlocked || SelfCasting || _pendingCast is not null)
+        if ((MobileControls ? !MobileWorldEnabled : WorldClicksBlocked) || SelfCasting || _pendingCast is not null)
         {
             return;
         }

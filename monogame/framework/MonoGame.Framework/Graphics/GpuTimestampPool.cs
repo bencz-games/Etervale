@@ -81,11 +81,23 @@ namespace Microsoft.Xna.Framework.Graphics
             return ok;
         }
 
+        /// <summary>
+        /// Reads an elapsed timestamp pair without waiting. The interval must be shorter than one counter wrap.
+        /// </summary>
+        public unsafe bool TryGetElapsedNanoseconds(int first, out double nanoseconds)
+        {
+            CheckRange(first, 2);
+            ulong ticks;
+            bool ok = MGG.TimestampPool_ReadElapsed(GraphicsDevice.Handle, _pool, (uint)first, &ticks) != 0;
+            nanoseconds = ok ? ticks * _nanosecondsPerTick : 0d;
+            return ok;
+        }
+
         private void CheckRange(int first, int count)
         {
             if (IsDisposed)
                 throw new ObjectDisposedException(nameof(GpuTimestampPool));
-            if (first < 0 || count < 0 || first + count > Count)
+            if (first < 0 || count < 0 || first > Count - count)
                 throw new ArgumentOutOfRangeException(nameof(first), $"Timestamps [{first}, {first + count}) are outside the pool of {Count}.");
         }
 

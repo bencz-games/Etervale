@@ -783,6 +783,80 @@ public sealed partial class RemoteEntityManager
         return false;
     }
 
+    internal bool TryGetMobileTarget(ulong id, out EntityKind kind)
+    {
+        kind = EntityKind.None;
+        if (id == SelfEntityId || !_entities.TryGetValue(id, out var entity) || entity.IsDead || _summonOwners.ContainsKey(id))
+        {
+            return false;
+        }
+        kind = entity.Kind;
+        return true;
+    }
+
+    internal ulong NextMobileMonster(ulong selected, XnaVector3 origin)
+    {
+        var selectedDistance = float.PositiveInfinity;
+        if (TryGetMobileTarget(selected, out var kind) && kind == EntityKind.Monster)
+        {
+            selectedDistance = XnaVector3.DistanceSquared(_entities[selected].DrawnPosition, origin);
+        }
+        var nearestDistance = float.PositiveInfinity;
+        var nextDistance = float.PositiveInfinity;
+        ulong nearest = 0, next = 0;
+        foreach (var (id, entity) in _entities)
+        {
+            if (id == SelfEntityId || entity.Kind != EntityKind.Monster || entity.IsDead || _summonOwners.ContainsKey(id))
+            {
+                continue;
+            }
+            var distance = XnaVector3.DistanceSquared(entity.DrawnPosition, origin);
+            if (!float.IsFinite(distance))
+            {
+                continue;
+            }
+            if (distance < nearestDistance || distance == nearestDistance && id < nearest)
+            {
+                nearest = id;
+                nearestDistance = distance;
+            }
+            if ((distance > selectedDistance || distance == selectedDistance && id > selected)
+                && (distance < nextDistance || distance == nextDistance && id < next))
+            {
+                next = id;
+                nextDistance = distance;
+            }
+        }
+        return next != 0 ? next : nearest;
+    }
+
+    internal ulong NearestMobileNpc(XnaVector3 origin, float maxDistance)
+    {
+        var nearest = maxDistance * maxDistance;
+        ulong selected = 0;
+        foreach (var (id, entity) in _entities)
+        {
+            if (entity.Kind != EntityKind.Npc || entity.IsDead || id == SelfEntityId)
+            {
+                continue;
+            }
+            var at = entity.DrawnPosition;
+            if (MathF.Abs(at.Y - origin.Y) > 96f)
+            {
+                continue;
+            }
+            var dx = at.X - origin.X;
+            var dz = at.Z - origin.Z;
+            var distance = dx * dx + dz * dz;
+            if (distance < nearest || distance == nearest && selected != 0 && id < selected)
+            {
+                nearest = distance;
+                selected = id;
+            }
+        }
+        return selected;
+    }
+
     public bool TryGetTarget(ulong entityId, out XnaVector3 position, out bool isDead)
     {
         if (_entities.TryGetValue(entityId, out var entity))

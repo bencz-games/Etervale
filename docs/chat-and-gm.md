@@ -98,6 +98,7 @@ Kinds: 0 server, 1 whisper, 2 system, 3 notice, 4 party, 5 clan, 6 trade, 9 assi
   trade (200,255,255), assistant (200,128,128), players (255,255,192).
 - Enter opens the input or sends; Escape closes the window before anything else; Up and Down recall the last 16
   commands (by first word). The input holds 78 characters. Typing suppresses the HUD and movement keys.
+  The mobile Send button or Enter submits and releases text focus, hiding the soft keyboard; Cancel closes the input.
 - On the All tab a line is spoken; on the Clan and Trade tabs it is prefixed `/CLAN> ` or `/TRADE> `; on the Party tab,
   or with a leading `@`, it goes as party chat. After a whisper the input keeps `/:name ` for the next line. The classic
   routing marks `~/` (every server) and `` `/ `` (the data server) are dropped before a command is sent, and the server

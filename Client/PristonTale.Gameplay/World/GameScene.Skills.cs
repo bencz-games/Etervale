@@ -202,6 +202,11 @@ public sealed partial class GameScene : ISkillSceneHost
             kind = pickedKind;
         }
 
+        return CastAtTarget(code, rule, target, kind, rightButton);
+    }
+
+    private bool CastAtTarget(uint code, SkillRule rule, ulong target, EntityKind kind, bool rightButton)
+    {
         switch (rule.Target)
         {
             case SkillTarget.Self:
@@ -325,7 +330,7 @@ public sealed partial class GameScene : ISkillSceneHost
             return;
         }
 
-        var held = _chargeRight ? mouse.RightButton == ButtonState.Pressed : mouse.LeftButton == ButtonState.Pressed;
+        var held = ActionHeld(mouse, _chargeRight);
         if (held && SelfCasting)
         {
             return;

@@ -19,9 +19,9 @@ public sealed class PristonSkyLibrary : IDisposable
     private readonly List<RenderBatch[]> _profiles = [];
     private readonly List<bool> _animated = [];
 
-    private PristonSkyLibrary(GraphicsDevice device, IClientLog log)
+    private PristonSkyLibrary(GraphicsDevice device, IClientLog log, string assetRoot)
     {
-        _textures = new PristonTextureLoader(device, log, displayReferred: true);
+        _textures = new PristonTextureLoader(device, log, displayReferred: true, cookedAssetRoot: assetRoot);
         _textures.Initialize();
     }
 
@@ -33,12 +33,13 @@ public sealed class PristonSkyLibrary : IDisposable
     {
         log ??= ConsoleClientLog.Instance;
         var started = Stopwatch.GetTimestamp();
-        var library = new PristonSkyLibrary(device, log);
+        var library = new PristonSkyLibrary(device, log, assetRoot);
         try
         {
             library.Load(device, assetRoot);
             log.Info($"[Sky] {library.ProfileCount} profiles ready in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1} ms; "
                 + $"meshes {library.MeshBytes} B; textures {library.TextureBytes} B.");
+            log.Info($"[Cooked] sky {library._textures.CookedSummary}");
             return library;
         }
         catch
@@ -65,13 +66,7 @@ public sealed class PristonSkyLibrary : IDisposable
             var afterOuter = 0;
             foreach (var layer in profile)
             {
-                // The distributed manifest names the bitmap instead of this compiled model.
-                // Restrict the correction to that exact entry; never guess missing model names.
-                var relative = layer.ModelPath;
-                if (relative.Equals("Effect/Sky/losttemple/day/dayspace02.smd", StringComparison.OrdinalIgnoreCase))
-                {
-                    relative = "Effect/Sky/losttemple/day/space.smd";
-                }
+                var relative = ModelRelativePath(layer);
 
                 var path = AssetFiles.Resolve(AssetFiles.Combine(root, relative));
                 var key = (path, layer.Color);
@@ -88,14 +83,7 @@ public sealed class PristonSkyLibrary : IDisposable
                             throw new InvalidDataException($"Invalid sky material {materialIndex} in {path}.");
                         }
 
-                        // The sky dome tints each layer with its RGBA through the vertex colour. Self-illumination would discard
-                        // that tint (it forces white diffuse), so sky layers are lit by the sky frame's unit ambient.
-                        var authored = model.Materials[materialIndex] with { SelfIllum = 0f, TwoSided = true };
-                        if (relative.Equals("Effect/Sky/losttemple/day/space.smd", StringComparison.OrdinalIgnoreCase)
-                            && authored.TextureName.Equals("space.bmp", StringComparison.OrdinalIgnoreCase))
-                        {
-                            authored = authored with { TextureName = "dayspace02.BMP" };
-                        }
+                        var authored = SkyMaterial(relative, model.Materials[materialIndex]);
 
                         var material = materials.Create(Path.GetDirectoryName(path), authored, softAlpha: true);
                         modelBatches.Add(new RenderBatch([], [], Upload(builder, vertices), material));
@@ -149,6 +137,24 @@ public sealed class PristonSkyLibrary : IDisposable
         {
             TextureBytes += PristonTextureLoader.EstimateBytes(texture);
         }
+    }
+
+    // The distributed manifest names the bitmap instead of this compiled model.
+    internal static string ModelRelativePath(PristonSkyLayer layer) =>
+        layer.ModelPath.Equals("Effect/Sky/losttemple/day/dayspace02.smd", StringComparison.OrdinalIgnoreCase)
+            ? "Effect/Sky/losttemple/day/space.smd" : layer.ModelPath;
+
+    internal static PristonMaterial SkyMaterial(string relative, PristonMaterial material)
+    {
+        // Self-illumination would discard the sky layer's authored vertex tint.
+        var authored = material with { SelfIllum = 0f, TwoSided = true };
+        if (relative.Equals("Effect/Sky/losttemple/day/space.smd", StringComparison.OrdinalIgnoreCase)
+            && authored.TextureName.Equals("space.bmp", StringComparison.OrdinalIgnoreCase))
+        {
+            authored = authored with { TextureName = "dayspace02.BMP" };
+        }
+
+        return authored;
     }
 
     internal ReadOnlySpan<RenderBatch> GetBatches(int profile)

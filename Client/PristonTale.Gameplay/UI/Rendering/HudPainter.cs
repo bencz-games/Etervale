@@ -50,7 +50,27 @@ public sealed class HudPainter : IDisposable
     public void Begin(HudLayout layout)
     {
         _text.Clear();
-        _transform = Matrix.CreateScale(Math.Max(1, layout.Scale));
+        _transform = Matrix.CreateScale(layout.Mobile ? layout.PixelScale : Math.Max(1, layout.Scale));
+        BeginSprites();
+    }
+
+    internal Matrix BeginRegion(Rectangle source, Rectangle target)
+    {
+        Flush();
+        _batch.End();
+        var previous = _transform;
+        _transform = Matrix.CreateTranslation(-source.X, -source.Y, 0f)
+            * Matrix.CreateScale(target.Width / (float)source.Width, target.Height / (float)source.Height, 1f)
+            * Matrix.CreateTranslation(target.X, target.Y, 0f) * previous;
+        BeginSprites();
+        return previous;
+    }
+
+    internal void EndRegion(Matrix previous)
+    {
+        Flush();
+        _batch.End();
+        _transform = previous;
         BeginSprites();
     }
 

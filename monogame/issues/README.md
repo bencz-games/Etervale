@@ -31,6 +31,34 @@ upstream notes, in `../upstream/`.
 | 017 | [window-maximize](017-window-maximize.md) | runtime, framework |
 | 018 | [window-size-before-swapchain](018-window-size-before-swapchain.md) | framework |
 | 019 | [mono-pan](019-mono-pan.md) | runtime |
+
+## GabrielAsafe fork changes
+
+| # | Document | Part |
+|---|---|---|
+| 020 | [surface-alpha-descriptors](020-surface-alpha-descriptors.md) | runtime |
+| 021 | [custom-border-features](021-custom-border-features.md) | runtime |
+| 022 | [gpu-timestamp-capabilities](022-gpu-timestamp-capabilities.md) | runtime, framework |
+| 023 | [render-target-msaa-capabilities](023-render-target-msaa-capabilities.md) | runtime, framework |
+| 024 | [vulkan-operation-completion](024-vulkan-operation-completion.md) | runtime |
+| 025 | [native-resource-finalization](025-native-resource-finalization.md) | framework |
+| 026 | [swapchain-resource-lifetime](026-swapchain-resource-lifetime.md) | runtime |
+| 027 | [sampler-resource-lifetime](027-sampler-resource-lifetime.md) | runtime, framework |
+| 028 | [texture-resource-lifetime](028-texture-resource-lifetime.md) | runtime |
+| 029 | [shader-resource-lifetime](029-shader-resource-lifetime.md) | runtime |
+| 030 | [android-fence-completion](030-android-fence-completion.md) | runtime |
+| 031 | [descriptor-pool-blocks](031-descriptor-pool-blocks.md) | runtime |
+| 032 | [android-surface-input](032-android-surface-input.md) | runtime, framework |
+| 033 | [android-validation](033-android-validation.md) | runtime |
+| 034 | [native-clang-enums](034-native-clang-enums.md) | runtime |
+| 035 | [xnb-reader-factories](035-xnb-reader-factories.md) | framework |
+| 036 | [android-wsi-recovery](036-android-wsi-recovery.md) | runtime, framework |
+| 037 | [primary-touch-pointer](037-primary-touch-pointer.md) | framework |
+
+## bencz-games upstream changes
+
+| # | Document | Part |
+|---|---|---|
 | 020 | [array-parameter-copy](020-array-parameter-copy.md) | framework |
 | 021 | [half-single-format](021-half-single-format.md) | runtime |
 | 022 | [texture-create-no-wait](022-texture-create-no-wait.md) | runtime |

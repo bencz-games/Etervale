@@ -40,6 +40,8 @@ public sealed class LoginPanel
     public TextInputField Password { get; } = new() { MaxLength = 20, Masked = true };
     public string Status { get; set; } = string.Empty;
     public bool InputEnabled { get; set; } = true;
+    public bool TextFieldPressed { get; private set; }
+    public bool TextFieldFocused => _focus != FocusTarget.Login;
 
     // typed: the characters the window typed since the last frame (TypedText), for the focused field.
     public LoginIntent Update(in KeyboardState keyboard, in KeyboardState previousKeyboard, ReadOnlySpan<char> typed, double dtSeconds, Viewport viewport)
@@ -51,6 +53,7 @@ public sealed class LoginPanel
         Viewport viewport)
     {
         var intent = LoginIntent.None;
+        TextFieldPressed = false;
         if (InputEnabled)
         {
             var layout = LoginLayout.Create(viewport.Width, viewport.Height);
@@ -67,10 +70,12 @@ public sealed class LoginPanel
                 if (layout.Account.Contains(cursor))
                 {
                     SetFocus(FocusTarget.Account);
+                    TextFieldPressed = true;
                 }
                 else if (layout.Password.Contains(cursor))
                 {
                     SetFocus(FocusTarget.Password);
+                    TextFieldPressed = true;
                 }
                 else if (layout.Login.Contains(cursor))
                 {

@@ -57,6 +57,12 @@ public sealed partial class PristonRenderer
 
     public void RequirePreparedTextures() => _textureLoader.RequirePreparedTextures = true;
 
+    public void LogInitialWorldTextureSummary()
+    {
+        _log.Info($"[Cooked] world {_textureLoader.CacheSummary()}; {_textureLoader.AstcCacheSummary()}; "
+            + _textureLoader.CookedStreamSummary);
+    }
+
     public RenderStageHandle AddStage(PristonStage stage, IEnumerable<PristonModel> models) =>
         AddStage(stage, models.Select(static m => new PristonSceneryInstance(m, Matrix.Identity)));
 
@@ -161,7 +167,8 @@ public sealed partial class PristonRenderer
             RebuildRenderBatches();
             stats.Record(StreamingStep.Publish, Stopwatch.GetElapsedTime(publishStarted).TotalMilliseconds);
             LastStreamingStats = stats;
-            _log.Info($"[Stream] upload steps {stats.Source}: {stats.Summary()}");
+            _log.Info($"[Stream] upload steps {stats.Source}: {stats.Summary()}; {_textureLoader.CacheSummary()}; "
+                + _textureLoader.CookedStreamSummary);
             published = true;
             yield return handle;
         }

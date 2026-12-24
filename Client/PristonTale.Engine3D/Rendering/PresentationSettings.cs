@@ -4,6 +4,11 @@ public readonly record struct DisplayModeOption(int Monitor, int Width, int Heig
 
 public sealed class PresentationSettings
 {
+    // The host owns the drawable extent; desktop window preferences remain stored but are not applied.
+    public bool SurfaceOwnedDisplay { get; init; }
+    public bool NeedsDisplayConfirmation(ClientSettings previous, ClientSettings requested) =>
+        !SurfaceOwnedDisplay && !requested.HasSameDisplay(previous);
+
     public ClientSettings Requested { get; set; } = new();
     public string EffectiveDisplay { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;

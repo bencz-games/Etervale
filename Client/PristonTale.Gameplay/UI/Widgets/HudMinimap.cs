@@ -5,6 +5,7 @@ using PristonTale.Simulation.World;
 using PristonTale.Contracts.Social;
 using PristonTale.Contracts.Units;
 using PristonTale.Engine3D;
+using PristonTale.Engine3D.Rendering;
 
 namespace PristonTale.Gameplay.UI.Widgets;
 
@@ -40,7 +41,24 @@ public sealed class HudMinimap
     private string _neighbourMap;
     private float _viewSize = InitialViewSize;
 
-    public static Rectangle Box(HudLayout layout) => layout.BottomRight(new Rectangle(656, 426, 128, 128));
+    private const int TitleHeight = 16;
+
+    public static Rectangle Box(HudLayout layout, MobileControlOffset offset = default)
+    {
+        var box = layout.BottomRight(new Rectangle(656, 426, 128, 128));
+        if (!layout.Mobile)
+        {
+            return box;
+        }
+        offset = offset.Validated();
+        const int margin = 12;
+        var top = Math.Min(layout.Width, layout.Height) / 10 + TitleHeight;
+        box.X = Math.Clamp(box.X + (int)MathF.Round(offset.X * layout.Width), margin, layout.Width - box.Width - margin);
+        box.Y = Math.Clamp(box.Y + (int)MathF.Round(offset.Y * layout.Height), top, layout.Height - box.Height - margin);
+        return box;
+    }
+
+    internal static Rectangle Footprint(Rectangle box) => new(box.X, box.Y - TitleHeight, box.Width, box.Height + TitleHeight);
 
     // 16 (dungeon) or 24 (other fields) cells of 64 world units from the centre to the box edge.
     public static float ViewSize(bool underground) => (underground ? 16 : 24) * 64f;
@@ -160,9 +178,10 @@ public sealed class HudMinimap
     }
 
     // party: the other members' places, marked red past PartyLimits.NearRange, as the original marks them.
-    public void Draw(HudPainter painter, HudLayout layout, HudWorldView world, IReadOnlyList<Vector3> npcs, IReadOnlyList<Vector3> party, bool hovered)
+    public void Draw(HudPainter painter, HudLayout layout, HudWorldView world, IReadOnlyList<Vector3> npcs, IReadOnlyList<Vector3> party, bool hovered,
+        Rectangle? placedBox = null)
     {
-        var box = Box(layout);
+        var box = placedBox ?? Box(layout);
         painter.ColorBox(box, 0, 0, 0, 128);
         if (_neighbour is not null)
         {
@@ -208,7 +227,7 @@ public sealed class HudMinimap
 
         if (_field is not null)
         {
-            var title = new Rectangle(box.X, box.Y - 16, 128, 16);
+            var title = new Rectangle(box.X, box.Y - TitleHeight, box.Width, TitleHeight);
             painter.Stretch(_fieldTitle, title);
             if (hovered)
             {

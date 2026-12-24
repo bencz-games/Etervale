@@ -9,6 +9,7 @@ internal static class ModelTextTests
 {
     public static IEnumerable<(string, Func<Task>)> Cases()
     {
+        yield return ("model asset paths accept either directory separator", AssetPathSeparators);
         yield return ("a model descriptor reads its files with its directory, levels of detail, motions with their states, events, "
             + "loops, keys, weapons, classes, places and skills, talk motions, and shares the idle and talk chances over 100 slots", DescriptorAsync);
         yield return ("a model-info file compiled from a descriptor reads back the same, its frames protected and its model "
@@ -183,9 +184,23 @@ internal static class ModelTextTests
         });
     }
 
+    private static bool SameAssetPath(string a, string b) =>
+        string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+
+    private static Task AssetPathSeparators()
+    {
+        Assert.True(SameAssetPath(@"char\npc\Model.ASE", "char/npc/model.ASE"),
+            "equivalent asset paths differ");
+        Assert.True(!SameAssetPath(@"char\npc\Model.ASE", "char/npc/Other.ASE"),
+            "different asset names compare equal");
+        Assert.True(!SameAssetPath(@"char\npc\Model.ASE", "char/monster/Model.ASE"),
+            "different asset directories compare equal");
+        return Task.CompletedTask;
+    }
+
     private static void Same(PristonModelInfo text, PristonModelInfo compiled, string name)
     {
-        static bool Path(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        static bool Path(string a, string b) => SameAssetPath(a, b);
         static bool Group(PristonModelGroup a, PristonModelGroup b) => a.ModelNameCount == b.ModelNameCount && a.ModelNames.SequenceEqual(b.ModelNames);
         Check(Path(text.ModelFile, compiled.ModelFile) && Path(text.MotionFile, compiled.MotionFile) && Path(text.SubModelFile, compiled.SubModelFile)
             && Path(text.LinkFile, compiled.LinkFile) && Path(text.TalkLinkFile, compiled.TalkLinkFile) && Path(text.TalkMotionFile, compiled.TalkMotionFile),

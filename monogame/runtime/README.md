@@ -165,6 +165,13 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     interface version 7): whether the SDL window is maximized, and maximizing it.
 30. **Mono pan** (`common/mg_audio.cpp`, `../issues/019-mono-pan.md`, `upstream/20-mono-pan.md`): a mono voice's right
     channel was `-pan - 1` at or left of the centre (phase inverted, louder to the left); it is `pan + 1`.
+
+Interface version annotations in these sections refer to the
+respective pre-merge branches. The integrated native runtime
+and managed framework must be rebuilt together, and their
+interface compatibility must be verified.
+
+### bencz-games upstream changes
 31. **HalfSingle is one 16-bit float** (`ToVkFormat`, `../issues/021-half-single-format.md`,
     `upstream/21-half-single-format.md`; interface version 8, since the game's clouds rely on it): it was `VK_FORMAT_R32G32B32A32_SFLOAT`, eight times the texel the framework
     uploads; it is `VK_FORMAT_R16_SFLOAT`.
@@ -206,10 +213,69 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     `VK_EXT_descriptor_indexing`, one descriptor set of textures and samplers written after binding, bound as set 2 of
     every program and compute shader that declares it; freed slots are reused after the frames in flight.
 
-The runtime also prints the swapchain image count and present mode, each uniform ring added past a frame's first, an
-early submission when a frame fills its four rings, and a warning when two resources of one shader share a binding.
+
+### GabrielAsafe fork changes
+31. **Surface alpha and descriptor bindings** (`../issues/020-surface-alpha-descriptors.md`):
+    swapchains select a supported composite alpha mode, preferring opaque; graphics programs
+    without resource bindings skip the descriptor binding command.
+
+
+32. **Custom border colours** (`../issues/021-custom-border-features.md`):
+    query the extension through its Vulkan 1.0 entry point and enable
+    custom colours only when the required features are supported.
+
+33. **Elapsed GPU timestamps** (`../issues/022-gpu-timestamp-capabilities.md`): check the graphics queue's
+    timestamp support and subtract raw ticks modulo the counter width before converting to time.
+    Interface version 8.
+
+34. **Render target multisample support** (`../issues/023-render-target-msaa-capabilities.md`):
+    select a sample count supported by both colour and depth attachments, within the device's framebuffer limits.
+    Interface version 9.
+
+35. **Vulkan operation completion** (`../issues/024-vulkan-operation-completion.md`):
+    check submissions, command-buffer operations and synchronization results in Release as well as Debug.
+    Pending transfers retain their resources until their fences report completion. Transfer and queue mutexes
+    are acquired in that order when both are needed. `TransferLifetimeRepro` exercises concurrent
+    worker uploads, target retirement and resize.
+
+36. **Swapchain resource lifetime** (`../issues/026-swapchain-resource-lifetime.md`):
+    invalidate old target bindings, destroy views before the swapchain and retire old frame resources
+    when the image count changes. Complete frame bookkeeping before recreation.
+
+37. **Sampler resource lifetime** (`../issues/027-sampler-resource-lifetime.md`):
+    clear retired sampler bindings and defer native destruction using the existing frame-age budget.
+
+38. **Texture resource lifetime** (`../issues/028-texture-resource-lifetime.md`):
+    retire render targets together with their private depth attachments, invalidate future texture
+    bindings and destroy target caches before attachment views.
+
+39. **Shader resource lifetime** (`../issues/029-shader-resource-lifetime.md`):
+    retire shader-owned descriptor pools, pipelines and layouts after GPU completion.
+    Invalidate current bindings and destroyed pipeline diagnostic handles.
+
+40. **Android fence completion** (`../issues/030-android-fence-completion.md`): retry the same submitted fence on
+    Android timeout, with a bounded budget. Desktop retains its existing wait policy.
+41. **Descriptor pool blocks** (`../issues/031-descriptor-pool-blocks.md`): allocate 256 descriptor sets per block on
+    Android, on first use; desktop retains its initial 16384 sets. All blocks retire with their shader.
+42. **Android surface and input bridge** (`../issues/032-android-surface-input.md`): use SDL drawable dimensions,
+    identity surface transform where supported, direct touch events and text input. Interface version 11.
+43. **Android validation builds** (`../issues/033-android-validation.md`): an explicit `ETERVALE_VK_VALIDATION`
+    native build definition requests the validation layer and synchronization validation, with Android log output.
+44. **Android WSI recovery** (`../issues/036-android-wsi-recovery.md`): reacquire the current native window on
+    surface invalidation, retry without publishing an invalid frame, and report unavailable surfaces to the framework.
+    Interface version 12.
+45. **Compressed sampled textures** ([issue 038](../issues/038-compressed-texture-support.md)): negotiate BC and
+    ASTC LDR features, query the exact 2D sampled image usage, and map ASTC 4x4 linear and sRGB formats. The framework
+    uses real texel extents at compressed image edges. Interface version 13.
+
+The runtime also prints the swapchain image count and present mode,
+each uniform ring added past a frame's first, an early submission
+when a frame fills its four rings, and a warning when two resources
+of one shader share a binding.
 
 ## Building
+
+The native Clang build checks enum coverage; see [issue 034](../issues/034-native-clang-enums.md).
 
 A fresh clone builds the runtime once before the client (the client build stops with this instruction otherwise; see
 also the Build section of [../../README.md](../../README.md#build)):
@@ -237,6 +303,15 @@ servers SDL2 is built for (Fedora: `alsa-lib-devel pulseaudio-libs-devel pipewir
 
 A local build needs the glibc of the machine that built it (Fedora 44: 2.43). A portable Linux library is built on an
 older distribution (Ubuntu 22.04: glibc 2.35), and release packages should ship that one.
+
+### Android native target
+
+`../../Android/EtervaleNativeRuntime/CMakeLists.txt` builds `mgruntime` from this same source tree using the
+Android NDK toolchain, `arm64-v8a` and the SDL2/FAudio static archives built from `externals.txt`. Pass their
+paths as `ETERVALE_SDL_STATIC` and `ETERVALE_FAUDIO_STATIC`. Use `ETERVALE_VK_VALIDATION=ON` only for a
+matching diagnostic APK. The shared library links with 16 KiB ELF alignment; the APK build must separately
+check all packaged libraries and ZIP alignment. SDK/NDK acquisition, Java and APK packaging are not part of
+this native target.
 
 ## Updating MonoGame
 
