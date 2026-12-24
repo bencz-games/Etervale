@@ -3,8 +3,8 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace PristonTale.Engine3D.Rendering.Post;
 
-// Ambient occlusion (GTAO) and contact shadows at half resolution from the depth pre-pass
-// (Shaders/Passes/AmbientOcclusion.fx), then a depth-aware blur. The lit passes read the result (Shaders/Lighting/
+// Ambient occlusion (GTAO) and contact shadows at half resolution from the depth pre-pass and its half-resolution
+// copy (Shaders/Passes/AmbientOcclusion.fx), then a depth-aware blur. The lit passes read the result (Shaders/Lighting/
 // Shading.hlsli ScreenOcclusion).
 internal sealed class PristonScreenOcclusion : IDisposable
 {
@@ -23,9 +23,11 @@ internal sealed class PristonScreenOcclusion : IDisposable
     private readonly Effect _effect;
     private readonly EffectTechnique _occlusion;
     private readonly EffectTechnique _blur;
+    private readonly EffectTechnique _downsample;
     private readonly EffectParameter _depthMap;
     private readonly EffectParameter _normalMap;
     private readonly EffectParameter _input;
+    private readonly EffectParameter _halfDepth;
     private readonly EffectParameter _size;
     private readonly EffectParameter _projection;
     private readonly EffectParameter _radius;
@@ -36,6 +38,7 @@ internal sealed class PristonScreenOcclusion : IDisposable
     private readonly EffectParameter _sun;
     private readonly EffectParameter _worldToClip;
     private RenderTarget2D _raw;
+    private RenderTarget2D _depth;
     private RenderTarget2D _result;
 
     public PristonScreenOcclusion(GraphicsDevice device, PristonFullscreenTriangle triangle, Effect effect)
@@ -45,10 +48,12 @@ internal sealed class PristonScreenOcclusion : IDisposable
         _effect = effect;
         _occlusion = effect.Techniques["Occlusion"];
         _blur = effect.Techniques["Blur"];
+        _downsample = effect.Techniques["Downsample"];
         var parameters = effect.Parameters;
         _depthMap = parameters["DepthMap"];
         _normalMap = parameters["NormalMap"];
         _input = parameters["AoInput"];
+        _halfDepth = parameters["HalfDepthMap"];
         _size = parameters["AoSize"];
         _projection = parameters["AoProjection"];
         _radius = parameters["AoRadius"];
@@ -84,6 +89,10 @@ internal sealed class PristonScreenOcclusion : IDisposable
         _worldToClip.SetValue(rotation * projection);
 
         _device.BlendState = BlendState.Opaque;
+        _device.SetRenderTarget(_depth);
+        _effect.CurrentTechnique = _downsample;
+        _triangle.Draw(_effect);
+        _halfDepth.SetValue(_depth);
         _device.SetRenderTarget(_raw);
         _effect.CurrentTechnique = _occlusion;
         _triangle.Draw(_effect);
@@ -103,6 +112,8 @@ internal sealed class PristonScreenOcclusion : IDisposable
 
         _raw?.Dispose();
         _result?.Dispose();
+        _depth?.Dispose();
+        _depth = new RenderTarget2D(_device, width, height, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         _raw = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         _result = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
     }
@@ -111,6 +122,7 @@ internal sealed class PristonScreenOcclusion : IDisposable
     {
         _raw?.Dispose();
         _result?.Dispose();
+        _depth?.Dispose();
         _effect.Dispose();
     }
 }

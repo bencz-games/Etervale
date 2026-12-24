@@ -27,7 +27,8 @@ For APK installation, original assets, local SQLite provisioning and the optiona
 ## Build contract
 
 The build takes explicit Android SDK, NDK and JDK directories. It uses NDK 27.2.12479018, native API 26,
-SDK platform 36, JDK 21 (Java 11 bytecode), CMake, Git and Python 3.10 or later. ARM64 is the supported build target.
+SDK platform 36 for the Java bridge, JDK 21 (Java 11 bytecode), CMake, Git and Python 3.10 or later. APK packaging
+additionally requires the .NET 11 Android workload, SDK platform 37 and build-tools 37.0.0. ARM64 is the supported build target.
 The desktop solution does not require the Android SDK or workload. See the [README](../README.md#build) for commands.
 
 SDL2 and FAudio are obtained at the revisions in `externals.txt`. Existing desktop dependency Git objects can be reused;
@@ -99,7 +100,8 @@ names and the required interop exports; those checks do not verify APK ZIP align
 
 ## Managed project and package
 
-`EtervaleAndroidGame` targets `net10.0-android36.0`, ARM64 and API 26 or later. It compiles the official `Game1`
+`EtervaleAndroidGame` targets `net11.0-android37.0` with CoreCLR, ARM64 and API 26 or later. The manifest retains
+`targetSdkVersion=36` pending device validation of Android 17 behavior changes. It compiles the official `Game1`
 and display sources and references Gameplay; it does not reference the desktop executable or start a separate SDL loop.
 The project is outside the desktop solution. Its host opens the SDL activity, checks readiness, and starts the game on
 one process-lifetime managed graphics worker with explicit settings and asset paths. Each session disposes its game
@@ -127,7 +129,7 @@ for pending saves, character names, item identities, catalog version and destina
 format transfers characters and warehouses, not the complete world or clan data. Keep a database backup before testing.
 The ordinary Release retains the same home screen and remote connection features but disables the local host and local
 account management. The experimental `--configuration Release --local-server` profile enables the same complete server
-and account management as Debug, using the existing persistence and migration libraries. Managed trimming and Mono AOT
+and account management as Debug, using the existing persistence and migration libraries. Managed trimming and ReadyToRun
 are disabled for this profile because the original server and its dependencies require reflection. The application-wide
 reflection-based JSON switch is enabled; the client's generated contracts and registered XNB readers remain unchanged.
 This profile requires physical validation before acceptance.
@@ -144,10 +146,10 @@ files directory (`assets/`); the tool does not copy, install or overwrite game d
 and the in-world mobile controls require managed platform integration.
 
 All APK profiles use the application ID `com.etervale.game`. The build verifies the APK signature, package identity,
-minimum API, XNB hashes, duplicate entries and all native libraries: ARM64 ELF load alignment and uncompressed ZIP
+minimum and target API, the CoreCLR/JIT libraries, XNB hashes, duplicate entries and all native libraries: ARM64 ELF load alignment and uncompressed ZIP
 data offsets aligned to 16 KiB. It also checks native runtime exports and rejects separately packaged SDL2/FAudio.
 The package tool defaults to Debug; pass `--configuration Release` for full trimming, or add `--local-server` to
-build the experimental hosted Release profile without managed trimming or Mono AOT. The ordinary Release retains full
+build the experimental hosted Release profile without managed trimming or ReadyToRun. The ordinary Release retains full
 trimming, strict individual linker warnings and disabled reflection-based JSON serialization. Both profiles treat build
 warnings as errors. SharpGLTF.Core is built from the vendored
 source (see [rendering.md](rendering.md)). Release packaging rejects a debuggable manifest. The APK and its hash

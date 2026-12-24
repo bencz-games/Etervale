@@ -14,13 +14,16 @@ public sealed record BellatraClanPoints(long ClanId, long Points);
 // the clan money ledger (castle_treasury, TreasuryKind.Bellatra and BellatraRedemption).
 public interface IBellatraRepository
 {
+    [DatabaseRead]
     Task<BellatraState> LoadStateAsync(CancellationToken ct = default);
 
     Task SaveStateAsync(BellatraState state, CancellationToken ct = default);
 
     // A day's clans by points, best first, at most count.
+    [DatabaseRead]
     Task<IReadOnlyList<BellatraClanPoints>> TopAsync(int day, int count, CancellationToken ct = default);
 
+    [DatabaseRead]
     Task<long> BalanceAsync(long clanId, CancellationToken ct = default);
 
     // A paid prize: its entrant's clan (none: 0) gains the points for the day, the operating clan (none: 0) the prize's

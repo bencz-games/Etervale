@@ -28,6 +28,7 @@ namespace MonoGame.Effect
 	{
 		None = 0,
 		RayQuery = 1,
+		TextureTable = 2,	// issue 032: descriptor set 2
 	}
 
 	internal partial class ShaderData

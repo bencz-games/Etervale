@@ -7,8 +7,8 @@
 //    and the current view depth; without that target bound the write is discarded;
 //  - Sky (static only): the sky dome layers, display-referred colour with the layer opacity, blended into the 8-bit
 //    sky target with their original blend modes (Passes/SkyComposite.fx brings the result into the scene);
-//  - ShadowCaster / ShadowCasterMasked: the sun's cascades, the light's projected z into the R32F atlas;
-//  - ShadowClear (static only): clears one cascade's tile of the atlas;
+//  - ShadowCaster / ShadowCasterMasked: the sun's cascades (their depth atlas) and the lamps' cube faces (the distance
+//    to the lamp over its radius into their R32F atlas);
 //  - Outline / OutlineMasked (skinned only): the hover outline, the actor redrawn flat in one colour, shifted on screen
 //    and pushed back in depth so only a rim shows around the lit actor (PristonRenderer.DrawOutlines).
 #include "../Core/Common.hlsli"
@@ -63,6 +63,9 @@ cbuffer SurfacePixelConstants : register(b0)
 MATERIAL_RESOURCES
 #ifdef GLTF
 GLTF_MATERIAL_RESOURCES
+#endif
+#ifdef SKINNED
+SKINNING_RESOURCES
 #endif
 LIGHTING_RESOURCES(2, 4, 5, 6, 7, 8, 9)
 FOG_RESOURCES(3)
@@ -417,7 +420,7 @@ SurfaceOut PS_Masked(VSOut i)
 // blended in sRGB); DrawOpacity cross-fades two profiles. The vertex stage decodes the tint, so it is encoded back.
 float4 PS_Sky(VSOut i) : SV_Target0
 {
-    float4 texel = BaseColorMap.Sample(BaseColorSampler, i.Uv.xy);
+    float4 texel = BaseColorMap.SampleBias(BaseColorSampler, i.Uv.xy, MipBias);
     return float4(texel.rgb * LinearToSrgb(i.Color.rgb), texel.a * i.Color.a);
 }
 
@@ -462,7 +465,7 @@ float4 PS_CasterMasked(CasterOut i) : SV_Target0
 #ifdef GLTF
     clip(GltfCoverage(i.Uv, i.Uv1, float4(1.0, 1.0, 1.0, i.Alpha)) - AlphaCutoff);
 #else
-    clip(BaseColorMap.Sample(BaseColorSampler, i.Uv).a * i.Alpha - AlphaCutoff);
+    clip(BaseColorMap.SampleBias(BaseColorSampler, i.Uv, MipBias).a * i.Alpha - AlphaCutoff);
 #endif
     return CasterDepth(i);
 }
@@ -545,23 +548,6 @@ float4 PS_OutlineMasked(VSOut i) : SV_Target0
 }
 #endif
 
-// Clears a cascade's tile of the shadow atlas: far depth and the far value, drawn over the tile's viewport with the
-// full-screen triangle (Post/PristonFullscreenTriangle), so the other cascades keep their contents.
-struct ClearIn
-{
-    float4 Position : POSITION0;
-};
-
-float4 VS_ShadowClear(ClearIn i) : SV_Position
-{
-    return float4(i.Position.xy, 1.0, 1.0);
-}
-
-float4 PS_ShadowClear() : SV_Target0
-{
-    return 1.0;
-}
-
 technique Opaque { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Opaque(); } }
 technique Masked { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Masked(); } }
 technique Prepass { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Prepass(); } }
@@ -571,7 +557,6 @@ technique Outline { pass P0 { VertexShader = compile vs_6_0 VS_Outline(); PixelS
 technique OutlineMasked { pass P0 { VertexShader = compile vs_6_0 VS_Outline(); PixelShader = compile ps_6_0 PS_OutlineMasked(); } }
 #endif
 #ifndef SKINNED
-technique ShadowClear { pass P0 { VertexShader = compile vs_6_0 VS_ShadowClear(); PixelShader = compile ps_6_0 PS_ShadowClear(); } }
 technique Sky { pass P0 { VertexShader = compile vs_6_0 VS_Surface(); PixelShader = compile ps_6_0 PS_Sky(); } }
 #endif
 technique ShadowCaster { pass P0 { VertexShader = compile vs_6_0 VS_Caster(); PixelShader = compile ps_6_0 PS_Caster(); } }

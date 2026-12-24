@@ -13,16 +13,13 @@ internal sealed class PristonGpuMeshBuilder
         _graphicsDevice = graphicsDevice;
     }
 
+    // OpaqueVertices: every vertex colour has full alpha (Passes/Surface.fx takes it as the surface's opacity).
     internal sealed record PreparedMesh(
         PristonStaticVertex[] Vertices,
         int[] Indices,
         PristonMeshDiagnostics Diagnostics,
-        BoundingBox Bounds);
-
-    public PristonGpuMesh CreateStaticMesh(PristonCornerVertex[] vertices)
-    {
-        return Upload(PrepareStaticMesh(vertices));
-    }
+        BoundingBox Bounds,
+        bool OpaqueVertices);
 
     public PreparedMesh PrepareStaticMesh(PristonCornerVertex[] vertices)
     {
@@ -46,7 +43,8 @@ internal sealed class PristonGpuMeshBuilder
             BuildStaticVertices(uniqueVertices, indices),
             indices,
             CalculateDiagnostics(uniqueVertices, indices),
-            PristonBinaryUtil.BoundsFrom(vertices.Select(static vertex => vertex.Position)));
+            PristonBinaryUtil.BoundsFrom(vertices.Select(static vertex => vertex.Position)),
+            uniqueVertices.TrueForAll(static vertex => vertex.Color.A == byte.MaxValue));
     }
 
     internal static long EstimateBytes(PreparedMesh prepared)
@@ -56,7 +54,7 @@ internal sealed class PristonGpuMeshBuilder
             return 0;
         }
 
-        var indexSize = prepared.Vertices.Length <= ushort.MaxValue ? sizeof(ushort) : sizeof(int);
+        var indexSize = FitsSixteenBits(prepared.Vertices.Length) ? sizeof(ushort) : sizeof(int);
         return (long)prepared.Vertices.Length * PristonStaticVertex.VertexDeclaration.VertexStride + (long)prepared.Indices.Length * indexSize;
     }
 
@@ -75,7 +73,8 @@ internal sealed class PristonGpuMeshBuilder
                 prepared.Indices.Length,
                 hasNormals: true,
                 prepared.Diagnostics,
-                prepared.Bounds);
+                prepared.Bounds,
+                prepared.OpaqueVertices);
         }
         catch
         {
@@ -157,14 +156,23 @@ internal sealed class PristonGpuMeshBuilder
         return staticVertices;
     }
 
+    // A mesh's indices fit 16 bits while it has at most ushort.MaxValue vertices.
+    internal static bool FitsSixteenBits(int vertexCount) => vertexCount <= ushort.MaxValue;
+
+    internal static ushort[] ToShortIndices(int[] indices)
+    {
+        var shortIndices = new ushort[indices.Length];
+        for (var i = 0; i < indices.Length; i++)
+            shortIndices[i] = (ushort)indices[i];
+
+        return shortIndices;
+    }
+
     private IndexBuffer CreateIndexBuffer(int vertexCount, int[] indices)
     {
-        if (vertexCount <= ushort.MaxValue)
+        if (FitsSixteenBits(vertexCount))
         {
-            var shortIndices = new ushort[indices.Length];
-            for (var i = 0; i < indices.Length; i++)
-                shortIndices[i] = (ushort)indices[i];
-
+            var shortIndices = ToShortIndices(indices);
             var indexBuffer = new IndexBuffer(
                 _graphicsDevice,
                 IndexElementSize.SixteenBits,

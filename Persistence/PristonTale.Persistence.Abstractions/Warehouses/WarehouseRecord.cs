@@ -7,6 +7,7 @@ public sealed record WarehouseRecord(long AccountId, long Money, long Revision, 
 
 public interface IWarehouseRepository
 {
+    [DatabaseRead]
     Task<WarehouseRecord?> FindAsync(long accountId, CancellationToken ct = default);
 
     // Writes the character and its account warehouse in one transaction. The warehouse row must still be at

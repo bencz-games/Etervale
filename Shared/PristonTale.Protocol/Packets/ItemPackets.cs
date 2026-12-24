@@ -185,6 +185,103 @@ public sealed record ItemDetailsPartPacket(long Revision, int Part, int Parts, I
     }
 }
 
+// {size, code, Version, Flags, BaseRevision, Revision, int32 OrderCount, OrderCount Guid, int32 ChangedCount, ChangedCount
+// {inventory entry as in Inventory, then its ItemDetailEntry}}. The owner's inventory at Revision from the one at
+// BaseRevision, which the receiver holds: every item's instance id once, in inventory order, and the new and changed
+// ones (each in the order once) with their values; an item left out of the order is gone. A server sends it instead of the Inventory and ItemDetails parts while
+// the change fits one message (Fits); the receiver ends with the list and the values those parts would have given.
+public sealed record InventoryDeltaPacket(long BaseRevision, long Revision, IReadOnlyList<Guid> Order,
+    IReadOnlyList<(InventoryItemEntry Item, ItemDetailEntry Detail)> Changed)
+{
+    public const ushort CurrentVersion = 1;
+    public const int HeaderSize = 8 + 4 + 8 * 2 + 4 * 2;
+
+    // Whether order items fit one message with the changed ones, changedBytes their entries and values as written.
+    public static bool Fits(int order, long changedBytes) => HeaderSize + (long)order * 16 + changedBytes <= FrameCodec.MaxFrameSize;
+
+    public int Write(Span<byte> destination)
+    {
+        var writer = new PacketWriter(destination, EtervaleOpcodes.InventoryDelta);
+        WireHeader.Write(ref writer, CurrentVersion);
+        writer.Int64(BaseRevision);
+        writer.Int64(Revision);
+        writer.Int32(Order.Count);
+        foreach (var id in Order)
+        {
+            writer.Guid(id);
+        }
+
+        writer.Int32(Changed.Count);
+        foreach (var (item, detail) in Changed)
+        {
+            item.Write(ref writer);
+            detail.Write(ref writer);
+        }
+
+        return writer.Finish();
+    }
+
+    public static InventoryDeltaPacket Read(ReadOnlySpan<byte> packet)
+    {
+        var reader = new PacketReader(packet, HeaderSize);
+        if (reader.UInt16() != CurrentVersion)
+        {
+            throw new InvalidDataException("Inventory delta has an unknown version.");
+        }
+
+        reader.UInt16();
+        var baseRevision = reader.Int64();
+        var revision = reader.Int64();
+        var orderCount = reader.Int32();
+        if (orderCount < 0 || orderCount * 16L > reader.Remaining)
+        {
+            throw new InvalidDataException("Inventory delta has an invalid order count.");
+        }
+
+        var order = new Guid[orderCount];
+        var listed = new HashSet<Guid>(orderCount);
+        for (var index = 0; index < orderCount; index++)
+        {
+            order[index] = reader.Guid();
+            if (!listed.Add(order[index]))
+            {
+                throw new InvalidDataException("Inventory delta lists an item twice.");
+            }
+        }
+
+        var changedCount = reader.Int32();
+        if (changedCount < 0 || changedCount > orderCount)
+        {
+            throw new InvalidDataException("Inventory delta has an invalid changed count.");
+        }
+
+        var changed = new (InventoryItemEntry, ItemDetailEntry)[changedCount];
+        for (var index = 0; index < changedCount; index++)
+        {
+            var item = InventoryItemEntry.Read(ref reader);
+            var detail = ItemDetailEntry.Read(ref reader);
+            if (detail.InstanceId != item.InstanceId)
+            {
+                throw new InvalidDataException("Inventory delta pairs an item with another item's values.");
+            }
+
+            if (!listed.Remove(item.InstanceId))
+            {
+                throw new InvalidDataException("Inventory delta changes an item outside its order, or one item twice.");
+            }
+
+            changed[index] = (item, detail);
+        }
+
+        if (reader.Remaining != 0)
+        {
+            throw new InvalidDataException("Inventory delta has trailing bytes.");
+        }
+
+        return new InventoryDeltaPacket(baseRevision, revision, order, changed);
+    }
+}
+
 // What the owner's worn items add beyond the owner status: carried and maximum weight, critical and block chance,
 // shooting range, regeneration, belt capacity, magic mastery and the eight element resistances.
 public sealed record OwnerItemStatusPacket(

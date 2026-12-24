@@ -14,6 +14,7 @@ internal static class RenderTests
         yield return ("unused material catalogs do not enter streaming texture preparation", MaterialUsageAsync);
         yield return ("off-camera geometry remains eligible to cast shadows", ShadowAsync);
         yield return ("static mesh preparation computes topology and normals without a GPU", MeshAsync);
+        yield return ("a stage's static meshes lie one after another in its shared buffers", ArenaLayoutAsync);
         yield return ("stage normals are smoothed across materials and faces sharing a position, not across a wall", StageNormalsAsync);
         yield return ("a stage face that is never drawn does not bend the drawn ground's normals", HiddenStageNormalsAsync);
         yield return ("CPU image decoding handles invalid data without GPU resources and reads images masked with XOR 0x82", DecodeAsync);
@@ -149,6 +150,21 @@ internal static class RenderTests
         Assert.True(prepared.Bounds.Max == new Vector3(1, 0, 1), "prepared bounds changed");
         var otherLayerUv = a with { Uv1 = Vector2.Zero };
         Assert.True(builder.PrepareStaticMesh([a, b, c, otherLayerUv, b, c]).Vertices.Length == 4, "corners with different stage UVs were welded");
+        return Task.CompletedTask;
+    }
+
+    private static Task ArenaLayoutAsync()
+    {
+        static PristonGpuMeshBuilder.PreparedMesh Mesh(int vertices, int indices) =>
+            new(new PristonStaticVertex[vertices], new int[indices], default, default, true);
+
+        var small = PristonStaticArena.Layout([Mesh(4, 6), Mesh(ushort.MaxValue, 9), Mesh(3, 3)]);
+        Assert.True(small.BaseVertices.SequenceEqual([0, 4, 4 + ushort.MaxValue]) && small.StartIndices.SequenceEqual([0, 6, 15]),
+            $"offsets {string.Join(' ', small.BaseVertices)} / {string.Join(' ', small.StartIndices)}");
+        Assert.True(small.VertexCount == 7 + ushort.MaxValue && small.IndexCount == 18 && small.SixteenBits,
+            "meshes of at most 65535 vertices keep 16-bit indices relative to their base vertex, whatever the total");
+        Assert.True(!PristonStaticArena.Layout([Mesh(4, 6), Mesh(ushort.MaxValue + 1, 3)]).SixteenBits,
+            "a mesh of more than 65535 vertices needs 32-bit indices");
         return Task.CompletedTask;
     }
 

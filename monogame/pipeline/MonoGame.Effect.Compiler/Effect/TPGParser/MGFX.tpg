@@ -421,7 +421,8 @@ Sampler_Register_Expression -> Colon Register OpenParenthesis Identifier (Comma 
 
 Sampler_Declaration_States -> (Equals SamplerState)? OpenBracket Sampler_State_Expression* CloseBracket;
 
-Sampler_Declaration -> Sampler Identifier Sampler_Register_Expression* Sampler_Declaration_States? (Semicolon | Comma | CloseParenthesis)
+// Etervale fork (issue 032): an array of samplers, Name[] or Name[N] (the texture table's).
+Sampler_Declaration -> Sampler Identifier (OpenSquareBracket Number? CloseSquareBracket)? Sampler_Register_Expression* Sampler_Declaration_States? (Semicolon | Comma | CloseParenthesis)
 {
 	// if there is a comma or closing paren at the end this is a sampler as a parameter of a function
 	if ($Semicolon == null) return null;

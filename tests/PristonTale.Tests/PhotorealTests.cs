@@ -13,15 +13,69 @@ internal static class PhotorealTests
     public static IEnumerable<(string, Func<Task>)> Cases()
     {
         yield return ("graphics settings validate post options and presets set every rendering option", PresetsAsync);
+        yield return ("shadow cascades 0-1 refresh every time, 2 every second and 3 every fourth, never with 2", CascadeScheduleAsync);
         yield return ("the sun keeps the game's hours, low and warm before the evening glow, and the moon lights the night", DaylightAsync);
         yield return ("incident exposure shows a white surface under the metered light at the day key", ExposureAsync);
         yield return ("temporal jitter is centred and the projection moves by whole clip offsets", JitterAsync);
         yield return ("scene depth is reversed: the near plane is 1, the far plane 0, and both planes are recoverable", ReversedDepthAsync);
         yield return ("colour grade cube files parse and interpolate trilinearly", CubeLutAsync);
-        yield return ("shadow cascades keep their size as the camera turns", CascadesAsync);
+        yield return ("shadow cascades keep their size as the camera turns and skip casters whose shadow misses the camera slice", CascadesAsync);
         yield return ("lamp shadow rows stay with their lamps and refresh in turn", LampRowsAsync);
         yield return ("the split-sum BRDF table conserves energy and reflects fully at grazing smooth angles", BrdfAsync);
         yield return ("the sheen's directional albedo stays within one, grows with its roughness and toward grazing views", SheenAsync);
+    }
+
+    private static Task CascadeScheduleAsync()
+    {
+        var cascades = new PristonShadowCascades();
+        cascades.Configure(4, 4096);
+        Assert.True(cascades.UpdateMask(full: true) == 0b1111, "a full refresh does not update every cascade");
+        int second = 0, fourth = 0;
+        for (var refresh = 1; refresh <= 16; refresh++)
+        {
+            var mask = cascades.UpdateMask(full: false);
+            Assert.True((mask & PristonShadowCascades.NearMask) == PristonShadowCascades.NearMask, $"refresh {refresh} skips a near cascade");
+            Assert.True((mask & 0b1100) != 0b1100, $"refresh {refresh} draws cascades 2 and 3 together");
+            second += (mask >> 2) & 1;
+            fourth += (mask >> 3) & 1;
+        }
+
+        Assert.True(second == 8 && fourth == 4, $"cascade 2 refreshed {second} and cascade 3 {fourth} times in 16");
+
+        // At a high frame rate the second cascade takes every other refresh, never with the third, and comes back to every
+        // refresh only below the lower threshold.
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 144f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == 0b0001, "the second cascade kept every frame at 144 FPS");
+        Assert.True(cascades.NearMaskFor(0) == PristonShadowCascades.NearMask,
+            "entering the half rate kept the second cascade culled to the previous frame's receivers");
+        int halfRate = 0;
+        for (var refresh = 1; refresh <= 16; refresh++)
+        {
+            var mask = cascades.UpdateMask(full: false);
+            Assert.True((mask & 1) == 1 && (mask & 0b0110) != 0b0110 && (mask & 0b1100) != 0b1100,
+                $"refresh {refresh} skipped the first cascade or drew the second with the third ({mask:b4})");
+            halfRate += (mask >> 1) & 1;
+        }
+
+        Assert.True(halfRate == 8, $"the second cascade refreshed {halfRate} times in 16 at 144 FPS");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 120f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == 0b0001, "a frame rate between the thresholds left the half rate");
+        for (var frame = 0; frame < 200; frame++)
+        {
+            cascades.ObserveFrame(1f / 90f);
+        }
+
+        Assert.True(cascades.EveryFrameMask == PristonShadowCascades.NearMask && cascades.NearMaskFor(0) == PristonShadowCascades.NearMask,
+            "the second cascade stayed at half rate at 90 FPS");
+        return Task.CompletedTask;
     }
 
     private static Task PresetsAsync()
@@ -134,6 +188,36 @@ internal static class PhotorealTests
         var after = Vector4.Transform(point, jittered);
         Assert.Near(before.X / before.W + offset.X, after.X / after.W, 1e-5f);
         Assert.Near(before.Y / before.W + offset.Y, after.Y / after.W, 1e-5f);
+
+        // The reconstruction weights are the per-pixel Gaussian of each neighbour's offset from the jittered sample.
+        var weights = new Vector4[3];
+        var shifted = new Vector2(0.3f, -0.2f);
+        PristonTemporalAntiAliasing.ReconstructionWeights(shifted, weights);
+        Vector2[] neighbours = [new(0, 0), new(-1, 0), new(1, 0), new(0, -1), new(0, 1), new(-1, -1), new(1, -1), new(-1, 1), new(1, 1)];
+        var total = 0f;
+        Span<float> expected = stackalloc float[9];
+        for (var k = 0; k < 9; k++)
+        {
+            expected[k] = MathF.Exp(-PristonTemporalAntiAliasing.FilterSharpness * (neighbours[k] - shifted).LengthSquared());
+            total += expected[k];
+        }
+
+        float[] packed = [weights[0].X, weights[0].Y, weights[0].Z, weights[0].W, weights[1].X, weights[1].Y, weights[1].Z, weights[1].W, weights[2].X];
+        for (var k = 0; k < 9; k++)
+        {
+            Assert.Near(expected[k] / total, packed[k], 1e-6f);
+        }
+
+        // A mesh batch keeps no vertices of its own, so the prepared mesh carries whether its vertex colours are opaque,
+        // which decides whether a blended pre-passed surface reads the colour under it.
+        var builder = new PristonGpuMeshBuilder(null!);
+        PristonCornerVertex Corner(float x, byte alpha) => new(new Vector3(x, 0f, 0f), new Color((byte)200, (byte)200, (byte)200, alpha), Vector2.Zero, Vector2.Zero, Vector2.Zero);
+        Assert.True(builder.PrepareStaticMesh([Corner(0f, 255), Corner(1f, 255), Corner(2f, 255)]).OpaqueVertices, "an opaque mesh was not opaque");
+        Assert.True(!builder.PrepareStaticMesh([Corner(0f, 255), Corner(1f, 200), Corner(2f, 255)]).OpaqueVertices, "a mesh with a translucent vertex counted as opaque");
+
+        PristonTemporalAntiAliasing.ReconstructionWeights(Vector2.Zero, weights);
+        Assert.True(weights[0].Y == weights[0].Z && weights[0].Z == weights[0].W && weights[0].W == weights[1].X
+            && weights[0].X > weights[0].Y && weights[1].Y == weights[2].X, "an unjittered reconstruction is not centred and symmetric");
         return Task.CompletedTask;
     }
 
@@ -172,6 +256,14 @@ internal static class PhotorealTests
 
     private static Task CascadesAsync()
     {
+        // A caster shadows a cascade's receivers only inside their light-space rectangle and not wholly beyond the
+        // farthest of them from the light (the light view looks along -z).
+        var footprint = new PristonShadowCascades.ReceiverFootprint(Matrix.Identity, new Vector2(-10f), new Vector2(10f), 100f);
+        Assert.True(footprint.Shadows(new BoundingBox(new Vector3(-1f, -1f, -60f), new Vector3(1f, 1f, -50f))), "a caster over the receivers was culled");
+        Assert.True(footprint.Shadows(new BoundingBox(new Vector3(9f, -1f, -60f), new Vector3(30f, 1f, -50f))), "a caster reaching into the footprint was culled");
+        Assert.True(!footprint.Shadows(new BoundingBox(new Vector3(11f, -1f, -60f), new Vector3(30f, 1f, -50f))), "a caster beside the receivers was kept");
+        Assert.True(!footprint.Shadows(new BoundingBox(new Vector3(-1f, -1f, -300f), new Vector3(1f, 1f, -200f))), "a caster beyond every receiver was kept");
+
         var cascades = new PristonShadowCascades();
         cascades.Configure(4, 4096);
         Assert.True(cascades.TileSize == 2048 && cascades.Splits[3] == PristonShadowCascades.ShadowDistance, "cascade layout");
@@ -187,6 +279,15 @@ internal static class PhotorealTests
         var texel = cascades.TexelWorldSizes[1];
         cascades.Fit(1, Matrix.CreateLookAt(eye, eye + new Vector3(-0.3f, -0.9f, 0.8f), Vector3.Up), projection, light);
         Assert.Near(texel, cascades.TexelWorldSizes[1], 1e-4f);
+
+        // The camera slice's planes: a caster behind the camera whose shadow falls straight down never reaches the slice's
+        // receivers; one ahead in the slice does, and so does one above the slice whose shadow falls into it.
+        var level = new Vector3(0f, 200f, 0f);
+        cascades.Fit(0, Matrix.CreateLookAt(level, level + Vector3.UnitX, Vector3.Up), projection, -Vector3.UnitY);
+        var slice = cascades.Footprints[0];
+        Assert.True(!slice.Shadows(new BoundingBox(new Vector3(-520f, 150f, -10f), new Vector3(-500f, 250f, 10f))), "a caster behind the camera was kept");
+        Assert.True(slice.Shadows(new BoundingBox(new Vector3(290f, 150f, -10f), new Vector3(310f, 250f, 10f))), "a caster in the slice was culled");
+        Assert.True(slice.Shadows(new BoundingBox(new Vector3(290f, 900f, -10f), new Vector3(310f, 950f, 10f))), "a caster whose shadow falls into the slice was culled");
         return Task.CompletedTask;
     }
 

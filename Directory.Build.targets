@@ -1,0 +1,7 @@
+<Project>
+  <!-- Async methods of every .NET 11 project compile to runtime async (the runtime suspends and resumes them instead of a
+       compiler-built state machine); the MonoGame fork (netstandard2.1) keeps the state machines. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+</Project>

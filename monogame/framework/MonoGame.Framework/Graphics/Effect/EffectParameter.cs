@@ -190,10 +190,8 @@ namespace Microsoft.Xna.Framework.Graphics
         public EffectAnnotationCollection Annotations { get; private set; }
 
 
-        // TODO: Using object adds alot of boxing/unboxing overhead
-        // and garbage generation.  We should consider a templated
-        // type implementation to fix this!
-
+        // Etervale fork (monogame/issues/020): a numeric parameter's float[] or int[] (references, so setting a value
+        // neither boxes nor allocates), else the bound texture or buffer.
         internal object Data { get; private set; }
 
         /// <summary>
@@ -420,7 +418,6 @@ namespace Microsoft.Xna.Framework.Graphics
         /// </exception>
         public Single GetValueSingle ()
 		{
-            // TODO: Should this fetch int and bool as a float?
             if (ParameterClass != EffectParameterClass.Scalar || ParameterType != EffectParameterType.Single)
                 throw new InvalidCastException();
 
@@ -1210,9 +1207,23 @@ namespace Microsoft.Xna.Framework.Graphics
         /// <inheritdoc cref="SetValue(bool)"/>
 		public void SetValue (Vector4[] value)
 		{
+            // Etervale fork (monogame/issues/020): the elements written in place under one state key.
+            if (value.Length > 0 && (Elements[0].ParameterClass != EffectParameterClass.Vector || Elements[0].ParameterType != EffectParameterType.Single))
+                throw new InvalidCastException();
+
+            var key = unchecked(NextStateKey++);
             for (var i = 0; i < value.Length; i++)
-				Elements[i].SetValue (value[i]);
-            StateKey = unchecked(NextStateKey++);
+            {
+                var element = Elements[i];
+                var data = (float[])element.Data;
+                data[0] = value[i].X;
+                data[1] = value[i].Y;
+                data[2] = value[i].Z;
+                data[3] = value[i].W;
+                element.StateKey = key;
+            }
+
+            StateKey = key;
 		}
 	}    
 }

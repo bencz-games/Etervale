@@ -214,6 +214,7 @@ public sealed partial class PristonRenderer
         _stateCache.SetDepthStencilState(PristonDepth.Write);
         _stateCache.SetSamplerState0(PristonSamplerStates.AnisotropicWrap);
         _shaders.ApplyFrame(frame);
+        _shaders.PlacePalettes(_portraitQueueBuilder.Queue);
 
         var staticBatches = 0;
         var dynamicBatches = 0;

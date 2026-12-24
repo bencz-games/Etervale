@@ -3,12 +3,13 @@
 // of the light every scattering order beyond the first adds and of the sky's radiance around the viewer, then the
 // volumetric clouds over the upper hemisphere and their shadow on the ground, and the sky itself: the sky view, the
 // sun's and the moon's discs, the stars and the Milky Way, the aurora, high cirrus, the clouds and a rainbow. Lengths
-// in km with the planet's centre at the origin and y up. The sky pass writes display-referred sRGB codes into the sky
-// targets the painted domes use (decoded by the scene with the same exposure), so the fog's capture and the image-based
-// lighting take the physical sky as they take the domes.
+// in km with the planet's centre at the origin and y up. Sky writes display-referred sRGB codes into the targets the
+// painted domes use for the fog's capture and the image-based lighting, so they take the physical sky as they take the
+// domes; SkyScene writes the same sky into the HDR scene, at its level.
 #include "../Core/Common.hlsli"
 #include "../Core/Color.hlsli"
 #include "../Core/Fullscreen.hlsli"
+#include "../Core/SceneSky.hlsli"
 
 cbuffer AtmosphereConstants : register(b0)
 {
@@ -18,12 +19,14 @@ cbuffer AtmosphereConstants : register(b0)
     float4 MoonFace;        // xyz toward the light on the moon's face (its phase), w the moon disc's radiance
     float4 Night;           // x stars (0..1), y the sky's turn (radians), z airglow radiance, w aurora (0..1)
     float4 Effects;         // x rainbow (0..1), y seconds, z cirrus cover (0..1), w display scale
-    float4 Clouds;          // x coverage, y density scale, z history weight (1 refreshes), w frame
+    float4 Clouds;          // x coverage, y density scale, z history weight (1 refreshes), w march
     float4 CloudOffset;     // xy km of wind and camera (wrapped), z the haze veiling the sun (0..1), w unused
     float4 Flash;           // xyz toward the lightning, w its radiance
     float4 CloudShadowArea; // x extent (km), y overcast grey without clouds (0..1), z unused, w 1 while clouds draw
     float4 CloudMapSize;    // xy texels of the clouds' hemisphere, zw this frame's texel of each 2x2 block
-    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last frame, zw unused
+    float4 CloudMotion;     // xy km the cloud field moved past the viewer since the last march, z its exposure ratio (now / then), w unused
+    float4 SceneSky;        // x SkyScene's scale from the shown level to the HDR scene's (flash / display scale), yzw unused
+    float4 SkyViewLight;    // x the sky view's scale from the exposure it was built at to this frame's, yzw unused
 };
 
 Texture2D<float4> TransmittanceLut : register(t0);
@@ -52,6 +55,12 @@ Texture2D<float4> CloudUpdate : register(t5);
 SamplerState CloudMapSampler : register(s4) = sampler_state
 {
     Texture = (CloudMap); MinFilter = Linear; MagFilter = Linear; MipFilter = Point; AddressU = Wrap; AddressV = Clamp;
+};
+// The coverage pattern: the noise volume's R at its coverage slice (PristonCloudNoise.Coverage).
+Texture2D<float4> CoverageMap : register(t6);
+SamplerState CoverageSampler : register(s6) = sampler_state
+{
+    Texture = (CoverageMap); MinFilter = Linear; MagFilter = Linear; MipFilter = Point; AddressU = Wrap; AddressV = Wrap;
 };
 
 // Earth's atmosphere (clear day).
@@ -92,7 +101,7 @@ static const float CloudDetailFar = 30.0;
 // (PristonPhysicalSky.SunCastsCloudShadows).
 static const float MoonLightsClouds = -0.02;
 static const float SunCastsCloudShadows = 0.05;
-// One texel of each 2x2 block marches each frame.
+// One texel of each 2x2 block marches each march.
 static const float CloudPhases = 4.0;
 // The height through the layer (0..1) at which the history follows the clouds' motion.
 static const float CloudReprojectionHeight = 0.35;
@@ -318,6 +327,9 @@ float3 LightScattering(Medium m, float3 position, float3 direction, float3 toLig
     return single * sunLight + m.Scattering * MultipleScattering(position, toLight);
 }
 
+// The sine of the sun's elevation (about 3 degrees) above which the sky view leaves out the moon's sky.
+static const float MoonSkyFades = 0.05;
+
 // The sky's radiance around the viewer for the sun and the moon at their light.
 float4 PS_SkyView(FullscreenOut i) : SV_Target0
 {
@@ -340,7 +352,16 @@ float4 PS_SkyView(FullscreenOut i) : SV_Target0
         Medium m = MediumAt(length(p) - BottomRadius);
         float3 stepTransmittance = exp(-m.Extinction * dt);
         float3 integral = (1.0 - stepTransmittance) / max(m.Extinction, 1e-6);
-        float3 light = LightScattering(m, p, direction, ToSun.xyz) * ToSun.w + LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w;
+        float3 light = LightScattering(m, p, direction, ToSun.xyz) * ToSun.w;
+        // The moon's sky fades out as the sun climbs past the horizon, where it is already a fraction of a level of the
+        // sun's, and is left out above MoonSkyFades.
+        float moonShare = saturate(1.0 - ToSun.y / MoonSkyFades);
+        [branch]
+        if (moonShare > 0.0)
+        {
+            light += LightScattering(m, p, direction, ToMoon.xyz) * ToMoon.w * moonShare;
+        }
+
         radiance += throughput * light * integral;
         throughput *= stepTransmittance;
     }
@@ -388,10 +409,20 @@ float Fbm(float4 noise)
     return noise.g * 0.625 + noise.b * 0.25 + noise.a * 0.125;
 }
 
+// The coverage pattern read with SmoothNoise's easing in two dimensions.
+float SmoothCoverage(float2 uv)
+{
+    float2 p = uv * CloudNoiseCells + 0.5;
+    float2 cell = floor(p);
+    float2 f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    return CoverageMap.SampleLevel(CoverageSampler, (cell + f - 0.5) / CloudNoiseCells, 0).r;
+}
+
 // Coverage at a horizontal position: the weather's, varied by a broad pattern so clear and clouded regions alternate.
 float CoverageAt(float2 position)
 {
-    float pattern = SmoothNoise(float3(position.x, 0.37 * CloudCoverageTile, position.y) / CloudCoverageTile).r;
+    float pattern = SmoothCoverage(position / CloudCoverageTile);
     return saturate(Clouds.x + (pattern - 0.5) * 0.7);
 }
 
@@ -412,6 +443,13 @@ float CloudDensityAt(float3 position, float height, float detail)
     }
 
     float profile = saturate(height * 5.0) * saturate((1.0 - height) * (1.0 + 2.0 * (1.0 - local)));
+    // The shape below never exceeds the profile (the remapped noise is at most 1) and the density needs it above
+    // 1 - local, so there the cumulus is empty without reading the noise.
+    if (profile <= 1.0 - local)
+    {
+        return stratus;
+    }
+
     float4 shapeNoise = SmoothNoise(position / CloudNoiseTile);
     float fbm = Fbm(shapeNoise);
     float shape = CloudRemap(shapeNoise.r, fbm - 1.0, 1.0, 0.0, 1.0) * profile;
@@ -441,8 +479,23 @@ float CloudPhase(float cosine)
     return lerp(HenyeyGreenstein(cosine, 0.8), HenyeyGreenstein(cosine, -0.3), 0.3);
 }
 
+// The clouds as the sky shows them: four bilinear reads half a texel around uv on each axis, averaged. The marches update
+// one texel of each 2x2 block in turn while the history between them softens a little at every move with the wind, so
+// the texel marched last stands out from the others in a pattern two texels wide; this average cancels that pattern at
+// every sub-texel position (each axis's pair of reads sums a two-texel period to zero), where the spline below would
+// sharpen it into a grain that grows as the clouds drift.
+float4 ShownClouds(float2 uv)
+{
+    float2 offset = 0.5 / CloudMapSize.xy;
+    float4 result = CloudMap.SampleLevel(CloudMapSampler, uv + float2(-offset.x, -offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(offset.x, -offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(-offset.x, offset.y), 0);
+    result += CloudMap.SampleLevel(CloudMapSampler, uv + float2(offset.x, offset.y), 0);
+    return result * 0.25;
+}
+
 // The clouds' hemisphere read through a Catmull-Rom spline (nine bilinear fetches): it passes through every texel, so
-// the clouds keep their edges, and bends smoothly between them, so the magnified texels show no grid.
+// the history moved with the wind keeps the clouds' edges.
 float4 SmoothClouds(float2 uv)
 {
     float2 size = CloudMapSize.xy;
@@ -510,7 +563,8 @@ float CloudLightDepth(float3 position, float3 toLight, float jitter)
 
 float3 SkyViewAt(float3 direction)
 {
-    return SkyViewLut.SampleLevel(SkyViewSampler, SkyViewUv(normalize(float3(direction.x, max(direction.y, 0.01), direction.z))), 0).rgb;
+    float2 uv = SkyViewUv(normalize(float3(direction.x, max(direction.y, 0.01), direction.z)));
+    return SkyViewLut.SampleLevel(SkyViewSampler, uv, 0).rgb * SkyViewLight.x;
 }
 
 // One texel of the clouds' hemisphere: rgb the light they send toward the viewer, a the share of the sky behind they
@@ -531,7 +585,7 @@ float4 PS_Clouds(FullscreenOut i) : SV_Target0
     float3 origin = ObserverPosition();
     float start = SphereExit(origin, direction, BottomRadius + CloudBottom);
     float end = min(SphereExit(origin, direction, BottomRadius + CloudBottom + CloudThickness), start + CloudFarthest);
-    // The texel's own march count (it marches once every four frames) steps the golden ratio, so its successive
+    // The texel's own march count (it marches once every four marches) steps the golden ratio, so its successive
     // jitters spread evenly over the history it averages.
     float noise = frac(InterleavedGradientNoise(float2(texel)) + floor(Clouds.w / CloudPhases) * 0.618034);
     // Steps by the stretch of the layer crossed: a few straight up, all of them toward the horizon.
@@ -614,6 +668,7 @@ float4 PS_CloudMerge(FullscreenOut i) : SV_Target0
     }
 
     float4 history = SmoothClouds(CloudUv(seen));
+    history.rgb *= CloudMotion.z;
     return marched ? lerp(history, CloudUpdate.Load(int3(texel / 2, 0)), Clouds.z) : history;
 }
 
@@ -652,6 +707,11 @@ float Hash13(float3 p)
 // Stars: one in a share of the cells of the turning sky, twinkling, brighter few; the Milky Way a faint band.
 float3 Stars(float3 direction)
 {
+    if (Night.x <= 0.0)
+    {
+        return 0.0;
+    }
+
     float turn = Night.y;
     float3 d = float3(direction.x * cos(turn) - direction.z * sin(turn), direction.y, direction.x * sin(turn) + direction.z * cos(turn));
     float3 scaled = d * 180.0;
@@ -788,7 +848,8 @@ float3 Moon(float3 direction)
     return MoonFace.w * lit * rim * float3(1.0, 0.97, 0.92);
 }
 
-float4 PS_Sky(FullscreenOut i) : SV_Target0
+// The sky of a pixel at its display level (0..1): Sky encodes it for 8-bit targets, SkyScene writes it into the scene.
+float3 SkyShown(FullscreenOut i)
 {
     float2 ndc = float2(i.Uv.x * 2.0 - 1.0, 1.0 - i.Uv.y * 2.0);
     float4 world = mul(float4(ndc, 0.5, 1.0), InverseViewProjection);
@@ -799,7 +860,7 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
     float4 clouds = float4(0.0, 0.0, 0.0, 1.0);
     if (CloudShadowArea.w > 0.5 && direction.y > 0.0)
     {
-        clouds = SmoothClouds(CloudUv(direction));
+        clouds = ShownClouds(CloudUv(direction));
     }
 
     float4 cirrus = Cirrus(direction, sky);
@@ -809,23 +870,33 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
     // (and an overcast sky without drawn clouds) hides it, and the light it sends through the cloud is the cloud's own
     // forward scattering.
     // The stars and the moon outshine a dark cloud's share of them too: a cloud with a body hides them.
+    // Below the horizon (above 0) the space and the sun add nothing, so neither is computed there.
     float behind = smoothstep(0.5, 0.95, clouds.a);
-    float3 space = (Stars(direction) + Aurora(direction) + Moon(direction)) * behind + Night.z * (1.0 + 3.0 * pow(1.0 - saturate(direction.y), 4.0));
-    float3 colour = sky + space * TransmittanceToSpace(ObserverPosition(), direction) * above;
+    float3 colour = sky;
+    [branch]
+    if (above > 0.0)
+    {
+        float3 space = (Stars(direction) + Aurora(direction) + Moon(direction)) * behind + Night.z * (1.0 + 3.0 * pow(1.0 - saturate(direction.y), 4.0));
+        if (any(space > 0.0))
+        {
+            colour += space * TransmittanceToSpace(ObserverPosition(), direction) * above;
+        }
 
-    // The sun: a limb-darkened disc with a soft edge and the aureole the air and the haze scatter around it, both
-    // behind the clouds and dimmed once by the air toward the sun. A haze (the morning mist) veils the disc and widens
-    // the glow, so the sun shows as a soft bright patch through it.
-    float haze = saturate(CloudOffset.z);
-    float angle = acos(clamp(dot(direction, ToSun.xyz), -1.0, 1.0));
-    float veiled = smoothstep(0.6, 0.97, clouds.a) * cirrus.a * saturate(1.0 - CloudShadowArea.y * 1.5);
-    float3 sunLight = ToSun.w * TransmittanceToSpace(ObserverPosition(), ToSun.xyz) * veiled * above;
-    float edge = saturate((SunRadius - angle) / (SunRadius * 0.15));
-    float centre = saturate(1.0 - angle / SunRadius);
-    float disc = SunDiscRadiance * edge * (0.45 + 0.55 * sqrt(centre)) * lerp(1.0, SunThroughMist, haze);
-    float aureole = SunAureole * (exp(-angle * SunGlowTight) + 0.25 * exp(-angle * lerp(SunGlowWide, SunGlowMist, haze)))
-        * (1.0 + 3.0 * haze);
-    colour += sunLight * (disc + aureole);
+        // The sun: a limb-darkened disc with a soft edge and the aureole the air and the haze scatter around it, both
+        // behind the clouds and dimmed once by the air toward the sun. A haze (the morning mist) veils the disc and
+        // widens the glow, so the sun shows as a soft bright patch through it.
+        float haze = saturate(CloudOffset.z);
+        float angle = acos(clamp(dot(direction, ToSun.xyz), -1.0, 1.0));
+        float veiled = smoothstep(0.6, 0.97, clouds.a) * cirrus.a * saturate(1.0 - CloudShadowArea.y * 1.5);
+        float3 sunLight = ToSun.w * TransmittanceToSpace(ObserverPosition(), ToSun.xyz) * veiled * above;
+        float edge = saturate((SunRadius - angle) / (SunRadius * 0.15));
+        float centre = saturate(1.0 - angle / SunRadius);
+        float disc = SunDiscRadiance * edge * (0.45 + 0.55 * sqrt(centre)) * lerp(1.0, SunThroughMist, haze);
+        float aureole = SunAureole * (exp(-angle * SunGlowTight) + 0.25 * exp(-angle * lerp(SunGlowWide, SunGlowMist, haze)))
+            * (1.0 + 3.0 * haze);
+        colour += sunLight * (disc + aureole);
+    }
+
     colour = colour * cirrus.a + cirrus.rgb;
     if (CloudShadowArea.w > 0.5 && direction.y > 0.0)
     {
@@ -835,8 +906,8 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
     }
 
     // Under a closing sky the deck reaches the horizon: the band below the clouds' hemisphere takes the deck of its
-    // azimuth instead of the clear sky's glow.
-    if (CloudShadowArea.w > 0.5 && direction.y <= 0.004)
+    // azimuth instead of the clear sky's glow (nothing to read while the deck is open).
+    if (CloudShadowArea.w > 0.5 && direction.y <= 0.004 && DeckClosure() > 0.0)
     {
         float4 edge = SmoothClouds(CloudUv(normalize(float3(direction.x, 0.01, direction.z))));
         colour = lerp(colour, colour * edge.a + edge.rgb, DeckClosure());
@@ -862,10 +933,22 @@ float4 PS_Sky(FullscreenOut i) : SV_Target0
         shown = lerp(kneed, float3(1.0, 0.97, 0.9), saturate((peak - 2.0) / 30.0));
     }
 
-    float3 display = LinearToSrgb(saturate(shown));
+    return saturate(shown);
+}
+
+float4 PS_Sky(FullscreenOut i) : SV_Target0
+{
+    float3 display = LinearToSrgb(SkyShown(i));
     // Dither the 8-bit gradients.
     display += (InterleavedGradientNoise(i.Position.xy) - 0.5) / 255.0;
     return float4(display, 1.0);
+}
+
+// The scene's sky (PristonPhysicalSky.DrawScene) in half floats, so without the 8-bit dither, and the sky's motion
+// marker and depth for the temporal targets (discarded when they are not bound).
+SceneOut PS_SkyScene(FullscreenOut i)
+{
+    return SkyFill(SkyShown(i) * SceneSky.x);
 }
 
 technique Transmittance { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Transmittance(); } }
@@ -875,3 +958,4 @@ technique Clouds { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); Pixe
 technique CloudMerge { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_CloudMerge(); } }
 technique CloudShadow { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_CloudShadow(); } }
 technique Sky { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Sky(); } }
+technique SkyScene { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_SkyScene(); } }

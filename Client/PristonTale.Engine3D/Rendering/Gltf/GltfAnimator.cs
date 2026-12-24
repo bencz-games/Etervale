@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using PristonTale.Engine3D.Formats.Gltf;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering.Gltf;
 
@@ -91,7 +92,7 @@ public sealed class GltfAnimator
         {
             var local = Matrix.CreateScale(_scale[node]) * Matrix.CreateFromQuaternion(_rotation[node]) * Matrix.CreateTranslation(_translation[node]);
             var parent = _model.Nodes[node].Parent;
-            _world[node] = parent < 0 ? local : local * _world[parent];
+            _world[node] = parent < 0 ? local : PristonSimd.Multiply(local, _world[parent]);
         }
     }
 
@@ -102,7 +103,7 @@ public sealed class GltfAnimator
         var inverseBinds = _model.Skins[skin].InverseBinds;
         for (var joint = 0; joint < joints.Length; joint++)
         {
-            destination[joint] = inverseBinds[joint] * _world[joints[joint]];
+            destination[joint] = PristonSimd.Multiply(inverseBinds[joint], _world[joints[joint]]);
         }
     }
 

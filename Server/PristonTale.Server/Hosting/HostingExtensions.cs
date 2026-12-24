@@ -32,6 +32,7 @@ public static class HostingExtensions
         builder.Services.AddSingleton<ISessionRegistry, SessionRegistry>();
         builder.Services.AddSingleton<CharacterClassRegistry>();
 
+        builder.Services.AddSingleton<PasswordVerifier>();
         builder.Services.AddSingleton<AuthAppService>();
         builder.Services.AddSingleton<CharacterAppService>();
         // A factory prevents DI from selecting the collection constructor with an empty field set.

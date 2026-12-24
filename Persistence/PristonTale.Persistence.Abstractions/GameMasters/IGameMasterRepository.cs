@@ -39,6 +39,7 @@ public interface IGameMasterRepository
     Task AppendAuditAsync(GmAuditEntry entry, CancellationToken ct = default);
 
     // Newest first.
+    [DatabaseRead]
     Task<IReadOnlyList<GmAuditRecord>> RecentAuditAsync(int limit, CancellationToken ct = default);
 
     // Moves a character to another account, into that account's first free slot below maxSlots.

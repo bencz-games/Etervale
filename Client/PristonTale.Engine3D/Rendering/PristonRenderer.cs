@@ -69,6 +69,7 @@ public sealed partial class PristonRenderer : IDisposable
     // Rebuilt on residency changes so Draw remains allocation-free.
     private readonly List<RenderBatch> _renderBatches = [];
     private readonly List<RenderBatch> _shadowBatches = [];
+    private readonly List<PristonRenderQueueItem<RenderBatch>> _lampCasters = [];
     private bool _batchListsDirty;
     // Generations prevent recycled actor slots from validating stale handles.
     private readonly List<ActorRuntime> _actors = [];
@@ -123,19 +124,15 @@ public sealed partial class PristonRenderer : IDisposable
     private bool _volumetricLight = true;
     private bool _imageBasedLighting = true;
     private int _lampShadowRedraw;
-    // Clearing a cascade tile writes far depth whatever the tile held.
-    private static readonly DepthStencilState ShadowClearDepth = new()
-    {
-        Name = "PristonShadowClear",
-        DepthBufferEnable = true,
-        DepthBufferWriteEnable = true,
-        DepthBufferFunction = CompareFunction.Always
-    };
+    // The share of the output's size the scene renders at with temporal anti-aliasing (ClientSettings.RenderScale).
+    private float _renderScale = 1f;
     // The depth pre-pass writes depth, linear depth, normals and motion, never the scene colour.
     private static readonly BlendState PrepassBlend = CreatePrepassBlend();
     private Vector3 _sunShadowFocus;
     private bool _sunShadowFocusValid;
     private int _shadowUpdateRate;
+    // This frame refitted every cascade it draws and refits them every frame (PristonRenderer.Shadows RenderShadowMap).
+    private bool _sliceCulling;
     private int _shadowDrawCalls;
     private int _lampShadowMapsUpdated;
 
@@ -222,6 +219,7 @@ public sealed partial class PristonRenderer : IDisposable
         _sceneScalePercent = settings.SceneScalePercent;
         _fullShadowRefresh = true;
         _multiSampleCount = settings.AntiAliasing == AntiAliasingMode.Msaa ? Math.Clamp(settings.MultiSampleCount, 2, ClientSettings.MostMultiSamples) : 0;
+        _renderScale = settings.RenderScale / 100f;
         ShadowsEnabled = settings.ShadowsEnabled;
         DistanceFog = PristonDistanceFog.For(settings.DistanceFog);
         DebugView = settings.DebugView;
@@ -233,7 +231,7 @@ public sealed partial class PristonRenderer : IDisposable
             $"to {PristonShadowCascades.ShadowDistance:0} units, {settings.ShadowFilter}; ambient occlusion={settings.AmbientOcclusion}; " +
             $"contact shadows={settings.ContactShadows}; lamp shadows={_lampShadows.Lamps} x {settings.LampShadowTileSize}; " +
             $"anti-aliasing={settings.AntiAliasing}" +
-            $"{(_multiSampleCount > 0 ? $" {_multiSampleCount}x" : string.Empty)}; shadow update={FormatUpdateRate(_shadowUpdateRate)}; " +
+            $"{(_multiSampleCount > 0 ? $" {_multiSampleCount}x" : string.Empty)}; render scale={(settings.AntiAliasing == AntiAliasingMode.Taa ? settings.RenderScale : 100)}%; shadow update={FormatUpdateRate(_shadowUpdateRate)}; " +
             $"shadows={ShadowsEnabled}; local lights={_maxLocalLights}; distance fog={settings.DistanceFog}; auto exposure={settings.AutoExposure}; " +
             $"compensation={settings.ExposureCompensation:+0.0;-0.0;0} EV; tonemapper={settings.Tonemapper}; bloom={settings.Bloom}; " +
             $"grade={settings.ColorGrading}; sharpening={settings.Sharpening:0.00}; debug view={DebugView}.");
@@ -323,10 +321,9 @@ public sealed partial class PristonRenderer : IDisposable
     // Effects drawn between Draw and ComposeScene may sample it for soft particles.
     public Texture2D SceneLinearDepth => _prepassDrawn ? _sceneTargets.LinearDepth : null;
 
-    private readonly record struct StreamingWork(StreamingStep Step, long Bytes)
-    {
-        public static StreamingWork Wait => new(StreamingStep.PreparationWait, 0);
-    }
+    // Pending: the thread-pool task a PreparationWait step waits for, which a synchronous drain blocks on instead of
+    // polling.
+    private readonly record struct StreamingWork(StreamingStep Step, long Bytes, Task Pending = null);
 
     private sealed record PreparedStaticBatch(
         PristonMaterialRuntime Material,
@@ -341,13 +338,21 @@ public sealed partial class PristonRenderer : IDisposable
         // footprint useful granularity.
         private const float CellSize = 1024f;
         private readonly Dictionary<(int X, int Z), List<PristonCornerVertex>> _cells = [];
+        // The triangles are binned when the cells are read (OrderedCells), in the order they were added, so a stage's
+        // streaming steps only keep the lists and the binning can run on the thread pool. The lists are not changed after.
+        private readonly List<List<PristonCornerVertex>> _added = [];
 
-        public int Count => _cells.Count;
+        public bool IsEmpty => _added.Count == 0 && _cells.Count == 0;
         public PristonMaterialRuntime Material { get; private set; }
 
         public void Add(PristonMaterialRuntime material, List<PristonCornerVertex> vertices)
         {
             Material ??= material;
+            _added.Add(vertices);
+        }
+
+        private void Bin(List<PristonCornerVertex> vertices)
+        {
             var source = CollectionsMarshal.AsSpan(vertices);
             for (var index = 0; index + 2 < source.Length; index += 3)
             {
@@ -370,6 +375,12 @@ public sealed partial class PristonRenderer : IDisposable
 
         public IEnumerable<List<PristonCornerVertex>> OrderedCells()
         {
+            foreach (var vertices in _added)
+            {
+                Bin(vertices);
+            }
+
+            _added.Clear();
             foreach (var cell in _cells.OrderBy(static pair => pair.Key.X).ThenBy(static pair => pair.Key.Z))
             {
                 yield return cell.Value;
@@ -395,6 +406,7 @@ public sealed partial class PristonRenderer : IDisposable
     {
         var dt = MathF.Max(0f, (float)gameTime.ElapsedGameTime.TotalSeconds);
         _lastDeltaSeconds = dt;
+        _cascades.ObserveFrame(dt);
         _dayNight.Update(dt);
         TransientLights.Update(MathF.Max(0, dt));
         var profile = SkyProfileNow;
@@ -533,12 +545,12 @@ public sealed partial class PristonRenderer : IDisposable
         // The depth pre-pass pays for itself: the lit pass shades each pixel once and the light tiles get depth bounds.
         var prepass = _multiSampleCount == 0 && DebugView != PristonDebugView.Overdraw;
         // Binding the scene target ends the caller's render pass, so the profiler can reset its timestamps outside one.
-        _sceneTargets.Begin(_multiSampleCount, temporal, prepass, _sceneScalePercent);
+        _sceneTargets.Begin(_multiSampleCount,temporal,prepass,scalePercent: _sceneScalePercent,scale: _renderScale);
         Profiler.BeginFrame();
         Profiler.Begin(RenderSection.Frame);
         EnsureBatchLists();
         _batchUploader.BeginFrame();
-        _shaders.BeginFrame();
+        _shaders.BeginFrame(_motionFrame);
         _shadowDrawCalls = 0;
         _lampShadowMapsUpdated = 0;
         var skyBatchCount = 0;
@@ -551,6 +563,7 @@ public sealed partial class PristonRenderer : IDisposable
         var shadowRate = SunLights || _shadowUpdateRate == 0 ? _shadowUpdateRate : Math.Max(_shadowUpdateRate / 2, 30);
         var sunShadowUpdated = _sunShadowRefresh.ShouldRefresh(_renderTime, shadowRate, sunShadowsEnabled);
         var sunShadowRedraw = sunShadowUpdated;
+        _sliceCulling = sunShadowUpdated && shadowRate == 0;
         if (sunShadowUpdated)
         {
             FitCascades(camera, lighting.Sun.Direction);
@@ -562,7 +575,7 @@ public sealed partial class PristonRenderer : IDisposable
             // Between refreshes the near cascades, which hold the characters around the camera, still redraw on their
             // current fit: a caster left a refresh behind would shadow the character that has moved or turned away from it
             // (dark facets on a running character with the light at its back).
-            _cascadeMask = PristonShadowCascades.NearMask & ((1 << _cascades.Count) - 1);
+            _cascadeMask = _cascades.NearMaskFor(_motionFrame) & ((1 << _cascades.Count) - 1);
             sunShadowRedraw = true;
         }
 
@@ -611,7 +624,8 @@ public sealed partial class PristonRenderer : IDisposable
             EmissionScale: _exposure.EmissionScale,
             Motion: motion,
             Shadows: new PristonShadowFrame(_cascades, ShadowFilterOfHour(), null, Vector2.Zero, temporal ? _motionFrame % 8 : 0f),
-            LampShadows: lampShadows);
+            LampShadows: lampShadows,
+            MipBias: MathF.Log2(_sceneTargets.Scale));
         PristonUnlitEffect.SceneExposure = displayScale;
         _temporalFrame = new PristonTemporalFrame(
             camera.View,
@@ -626,6 +640,7 @@ public sealed partial class PristonRenderer : IDisposable
             _shadowBatches,
             frame,
             sunShadowRedraw || _lampShadowRedraw != 0);
+        _shaders.PlacePalettes(_renderQueueBuilder.Queue);
         Profiler.End(RenderSection.Queue);
         if (sunShadowRedraw)
         {
@@ -647,8 +662,10 @@ public sealed partial class PristonRenderer : IDisposable
         var skyPosition = new Vector3(0f, MathF.Min(camera.Position.Y, SkyCameraCeiling) / SkyCameraHeightDivisor, 0f);
         if (skyVisible)
         {
+            Profiler.Begin(RenderSection.SkyUpdate);
             UpdatePhysicalSky(camera.Position, displayScale);
             frame = frame with { CloudShadow = CloudShadowFrame() };
+            Profiler.End(RenderSection.SkyUpdate);
         }
 
         frame = frame with { FogSky = PrepareFogSky(frame, skyVisible, skyPosition) };
@@ -668,8 +685,18 @@ public sealed partial class PristonRenderer : IDisposable
             frame = frame with { Environment = new PristonEnvironmentFrame(null, null, _environment.BrdfLut) };
         }
 
-        Profiler.Begin(RenderSection.Sky);
-        if (skyVisible)
+        // The realistic sky draws straight into the scene: after the pre-pass, only where it left no surface, or before the
+        // surfaces over the whole target without one, or when a pre-passed surface blends over what lies under it (its
+        // edges must blend over the sky, not over the target's last frame). The domes compose in their own target and
+        // fill the scene.
+        var sceneSky = skyVisible && PhysicalSkyShown;
+        var skyAfterPrepass = sceneSky && _sceneTargets.Prepass && !BlendsOverPrepass(_renderQueueBuilder.Queue);
+        if (!skyAfterPrepass)
+        {
+            Profiler.Begin(RenderSection.Sky);
+        }
+
+        if (skyVisible && !sceneSky)
         {
             _sceneTargets.BeginSky(SkyColor);
             _stateCache.InvalidateDeviceState();
@@ -679,7 +706,7 @@ public sealed partial class PristonRenderer : IDisposable
             var skyProjection = PristonDepth.InfiniteFar(frame.Projection);
             _shaders.ApplyFrame(CreateSkyFrame(frame, skyView, skyProjection, skyPosition));
             _stateCache.SetDepthStencilState(DepthStencilState.None);
-            skyBatchCount = DrawPhysicalSky(skyView, skyProjection) ? 0 : DrawSkyLayers(
+            skyBatchCount = DrawSkyLayers(
                 SkyProfileNow,
                 ref staticBatches,
                 ref dynamicBatches,
@@ -692,8 +719,20 @@ public sealed partial class PristonRenderer : IDisposable
                 ref visibleStaticMeshDiagnostics);
         }
 
-        _sceneTargets.Fill(skyVisible, displayScale / SkyFlash, skyRadiance * SkyFlash);
-        Profiler.End(RenderSection.Sky);
+        _sceneTargets.BeginScene();
+        if (!sceneSky)
+        {
+            _sceneTargets.Fill(skyVisible, displayScale / SkyFlash, skyRadiance * SkyFlash);
+        }
+        else if (!skyAfterPrepass)
+        {
+            DrawSceneSky(frame, displayScale, DepthStencilState.None);
+        }
+
+        if (!skyAfterPrepass)
+        {
+            Profiler.End(RenderSection.Sky);
+        }
 
         _stateCache.InvalidateDeviceState();
         _stateCache.SetDepthStencilState(PristonDepth.Write);
@@ -721,6 +760,13 @@ public sealed partial class PristonRenderer : IDisposable
                 var strength = new Vector2(_ambientOcclusion ? 1f : 0f, contact ? 1f : 0f);
                 frame = frame with { Shadows = frame.Shadows with { Occlusion = occlusion, OcclusionStrength = strength } };
                 _shaders.ApplyFrame(frame);
+            }
+
+            if (skyAfterPrepass)
+            {
+                Profiler.Begin(RenderSection.Sky);
+                DrawSceneSky(frame, displayScale, PristonDepth.Read);
+                Profiler.End(RenderSection.Sky);
             }
 
             _sceneTargets.Bind();
@@ -828,7 +874,8 @@ public sealed partial class PristonRenderer : IDisposable
             visibleStaticMeshDiagnostics,
             sunShadowUpdated,
             _lampShadowMapsUpdated,
-            _shadowDrawCalls);
+            _shadowDrawCalls,
+            _shaders.LatePalettePlacements);
         var dayMetering = MathHelper.Clamp((_exposure.IncidentEv100 - 4f) / 4f, 0f, 1f);
         _exposureInputs = new PristonExposureInputs(
             _exposure.PreExposure,
@@ -856,7 +903,9 @@ public sealed partial class PristonRenderer : IDisposable
             default,
             _lastDeltaSeconds,
             DebugView == PristonDebugView.ExposureFalseColour);
+        Profiler.Begin(RenderSection.Compose);
         _sceneTargets.Compose(postFrame, _temporalFrame, Profiler);
+        Profiler.End(RenderSection.Compose);
         _stateCache.InvalidateDeviceState();
         _motionFrame++;
     }
@@ -930,7 +979,8 @@ public sealed partial class PristonRenderer : IDisposable
         List<PreparedSkinnedMesh> Meshes,
         List<AnimatedModelRuntime> Models);
     private sealed record PreparedActorBatch(PristonMaterial Material, PreparedSkinnedMesh Mesh);
-    private sealed record PreparedActorGeometry(int[] BoneMap, PreparedActorBatch[] Batches);
+    // BoneBounds: each palette bone's vertices' bind-space box, for the bones in BoundBones (the bones some vertex follows).
+    private sealed record PreparedActorGeometry(int[] BoneMap, PreparedActorBatch[] Batches, BoundingBox[] BoneBounds, int[] BoundBones);
     private sealed record ActorGpuBatch(
         PristonMaterialRuntime Material,
         VertexBuffer VertexBuffer,
@@ -1111,6 +1161,10 @@ public sealed partial class PristonRenderer : IDisposable
         public List<RenderBatch> ShadowBatches { get; } = [];
         public BoundingBox BindBounds { get; private set; }
         private bool _hasBindBounds;
+        // A legacy actor's vertices boxed per palette bone (PreparedActorGeometry): its world bounds are the union of each
+        // box under its own bone, not of the whole bind box under every bone.
+        public BoundingBox[] BoneBounds { get; set; }
+        public int[] BoundBones { get; set; }
 
         public void AddBatch(RenderBatch batch)
         {
@@ -1251,11 +1305,11 @@ public sealed partial class PristonRenderer : IDisposable
         }
     }
 
-    private sealed class ActorGpuResource(PristonActor actor, ActorGpuBatch[] batches, ActorGpuBatch shadowAggregate)
+    private sealed class ActorGpuResource(PristonActor actor, ActorGpuBatch[] batches, ActorGpuBatch[] shadowAggregates)
     {
         public PristonActor Actor { get; } = actor;
         public ActorGpuBatch[] Batches { get; } = batches;
-        public ActorGpuBatch ShadowAggregate { get; } = shadowAggregate;
+        public ActorGpuBatch[] ShadowAggregates { get; } = shadowAggregates;
         public int ReferenceCount { get; set; }
     }
 }

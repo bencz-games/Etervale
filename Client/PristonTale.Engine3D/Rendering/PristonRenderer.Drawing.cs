@@ -166,7 +166,7 @@ public sealed partial class PristonRenderer
     // actor (or shaded again over a pre-pass) does not cover it; the lit actor, nearer, covers it inside the silhouette.
     private void DrawOutlines(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items, ref int drawCalls, ref int triangles)
     {
-        var pixels = OutlinePixels * MathF.Max(1f, _sceneTargets.Height / 600f);
+        var pixels = OutlinePixels * MathF.Max(1f, _sceneTargets.OutputHeight / 600f);
         var push = -_reflectionFrame.Projection.M43 * OutlineDepthPush;
         for (var i = 0; i < items.Count; i++)
         {
@@ -183,7 +183,7 @@ public sealed partial class PristonRenderer
             var color = new Vector4(batch.Outline.X, batch.Outline.Y, batch.Outline.Z, 1f);
             foreach (var (x, y) in OutlineDirections)
             {
-                var parameters = new Vector4(x * shift * 2f / _sceneTargets.Width, y * shift * 2f / _sceneTargets.Height, push, OutlineDepthPush);
+                var parameters = new Vector4(x * shift * 2f / _sceneTargets.OutputWidth, y * shift * 2f / _sceneTargets.OutputHeight, push, OutlineDepthPush);
                 if (batch.Gltf is { } gltf)
                 {
                     _shaders.SelectGltfSurface(gltf, batch.SkinPalette, Vector3.Zero, false, batch.FloorLight, batch.Shade,
@@ -249,6 +249,46 @@ public sealed partial class PristonRenderer
     // them at that depth with their own blend.
     private static bool Prepassed(RenderBatch batch) =>
         batch.Material.WritesDepth || (batch.Material.AlphaTest && !batch.Material.Transparent);
+
+    // Whether a surface the pre-pass covers is shaded with a blend that reads the colour under it: nothing else is drawn
+    // there (the lit pass tests for equal depth), so that colour must already be the sky's. A blend over a fully opaque
+    // surface does not read it: most of the original game's surfaces take the alpha blend at zero transparency over
+    // opaque textures and vertices. Scene draws keep their draw opacity at 1, and a translucent actor is not pre-passed.
+    private bool BlendsOverPrepass(PristonRenderQueue<RenderBatch> queue) =>
+        BlendsOverPrepass(queue.Opaque) || BlendsOverPrepass(queue.AlphaTest);
+
+    private bool BlendsOverPrepass(IReadOnlyList<PristonRenderQueueItem<RenderBatch>> items)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            var batch = items[i].Batch;
+            if (Prepassed(batch) && !ReferenceEquals(batch.Material.BlendState, BlendState.Opaque) && !OpaqueSurface(batch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A glTF batch's alpha also takes its own material's factor and maps, so only Etervale's own materials qualify.
+    private bool OpaqueSurface(RenderBatch batch)
+    {
+        if (batch.Gltf is not null || !batch.OpaqueVertices)
+        {
+            return false;
+        }
+
+        foreach (var texture in batch.Material.Textures)
+        {
+            if (!_textureLoader.IsOpaque(texture))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static BlendState CreatePrepassBlend()
     {
@@ -368,7 +408,7 @@ public sealed partial class PristonRenderer
         {
             _stateCache.SetVertexBuffer(batch.Mesh.VertexBuffer);
             _stateCache.SetIndexBuffer(batch.Mesh.IndexBuffer);
-            _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, batch.Mesh.PrimitiveCount);
+            _graphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, batch.Mesh.BaseVertex, batch.Mesh.StartIndex, batch.Mesh.PrimitiveCount);
             staticBatches++;
             staticVertices += batch.Mesh.VertexCount;
             staticIndices += batch.Mesh.IndexCount;

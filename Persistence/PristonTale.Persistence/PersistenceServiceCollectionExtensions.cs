@@ -18,21 +18,22 @@ namespace PristonTale.Persistence;
 public static class PersistenceServiceCollectionExtensions
 {
     // The repositories and the migration runner every provider shares; the provider registers its connection factory and
-    // adds its migration processor through provider.
+    // adds its migration processor through provider. wrap, when given, takes each repository (its interface and instance)
+    // and returns what is registered for that interface (SQLite runs every call on threads of its own).
     public static IServiceCollection AddPristonRepositories(this IServiceCollection services, string connectionString,
-        Func<IMigrationRunnerBuilder, IMigrationRunnerBuilder> provider)
+        Func<IMigrationRunnerBuilder, IMigrationRunnerBuilder> provider, Func<Type, object, object>? wrap = null)
     {
-        services.AddSingleton<IAccountRepository, DapperAccountRepository>();
-        services.AddSingleton<ICharacterRepository, DapperCharacterRepository>();
-        services.AddSingleton<IWorldDataRepository, DapperWorldDataRepository>();
-        services.AddSingleton<IWarehouseRepository, DapperWarehouseRepository>();
-        services.AddSingleton<IContactRepository, DapperContactRepository>();
-        services.AddSingleton<IClanRepository, DapperClanRepository>();
-        services.AddSingleton<PristonTale.Persistence.Abstractions.Castle.ICastleRepository, DapperCastleRepository>();
-        services.AddSingleton<PristonTale.Persistence.Abstractions.Bellatra.IBellatraRepository, DapperBellatraRepository>();
-        services.AddSingleton<IGameMasterRepository, DapperGameMasterRepository>();
-        services.AddSingleton<IGameLogRepository, DapperGameLogRepository>();
-        services.AddSingleton<IServerSettingsRepository, DapperServerSettingsRepository>();
+        Add<IAccountRepository, DapperAccountRepository>();
+        Add<ICharacterRepository, DapperCharacterRepository>();
+        Add<IWorldDataRepository, DapperWorldDataRepository>();
+        Add<IWarehouseRepository, DapperWarehouseRepository>();
+        Add<IContactRepository, DapperContactRepository>();
+        Add<IClanRepository, DapperClanRepository>();
+        Add<PristonTale.Persistence.Abstractions.Castle.ICastleRepository, DapperCastleRepository>();
+        Add<PristonTale.Persistence.Abstractions.Bellatra.IBellatraRepository, DapperBellatraRepository>();
+        Add<IGameMasterRepository, DapperGameMasterRepository>();
+        Add<IGameLogRepository, DapperGameLogRepository>();
+        Add<IServerSettingsRepository, DapperServerSettingsRepository>();
         services.AddSingleton<IDatabaseMigrator, FluentMigratorDatabaseMigrator>();
 
         services.AddFluentMigratorCore()
@@ -41,5 +42,17 @@ public static class PersistenceServiceCollectionExtensions
                 .ScanIn(typeof(M013Baseline).Assembly).For.Migrations());
 
         return services;
+
+        void Add<TService, TImplementation>() where TService : class where TImplementation : class, TService
+        {
+            if (wrap is null)
+            {
+                services.AddSingleton<TService, TImplementation>();
+            }
+            else
+            {
+                services.AddSingleton(provider => (TService)wrap(typeof(TService), ActivatorUtilities.CreateInstance<TImplementation>(provider)));
+            }
+        }
     }
 }

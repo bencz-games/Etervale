@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 
 namespace PristonTale.Assets;
@@ -11,7 +13,27 @@ public static class AssetMask
 
     public static void Unmask(Span<byte> data)
     {
-        for (var index = 0; index < data.Length; index++)
+        var index = 0;
+        ref var start = ref MemoryMarshal.GetReference(data);
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var key = Vector256.Create(Key);
+            for (; index + Vector256<byte>.Count <= data.Length; index += Vector256<byte>.Count)
+            {
+                (Vector256.LoadUnsafe(ref start, (nuint)index) ^ key).StoreUnsafe(ref start, (nuint)index);
+            }
+        }
+
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var key = Vector128.Create(Key);
+            for (; index + Vector128<byte>.Count <= data.Length; index += Vector128<byte>.Count)
+            {
+                (Vector128.LoadUnsafe(ref start, (nuint)index) ^ key).StoreUnsafe(ref start, (nuint)index);
+            }
+        }
+
+        for (; index < data.Length; index++)
         {
             data[index] ^= Key;
         }

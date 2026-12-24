@@ -18,6 +18,10 @@ PROJECT = ANDROID / "EtervaleAndroidGame/EtervaleAndroidGame.csproj"
 CONTENT = ROOT / "Client/PristonTale/Content"
 APP_ID = "com.etervale.game"
 ABI = "arm64-v8a"
+# The pinned native/Java bridge still compiles against COMPILE_API (36).
+MANAGED_COMPILE_API = 37
+TARGET_API = 36
+BUILD_TOOLS = "37.0.0"
 
 
 def digest(path):
@@ -103,6 +107,8 @@ def inspect_apk(apk, expected_content, extracted_runtime):
             if parts[2] == "libmgruntime.so":
                 extracted_runtime.write_bytes(data)
         require("libmgruntime.so" in libraries, "Packaged runtime missing")
+        require({"libcoreclr.so", "libclrjit.so"} <= libraries.keys(), "Packaged .NET 11 CoreCLR/JIT runtime missing")
+        require("libmonosgen-2.0.so" not in libraries, "Unexpected Mono runtime in .NET 11 APK")
         require(not any(re.match(r"lib(?:sdl2|faudio)(?:[.-]|$)", name, re.I) for name in libraries),
                 "SDL2 and FAudio must be linked into mgruntime, not packaged separately")
         require(not any("VkLayer" in name for name in libraries), "Validation layer in ordinary APK")
@@ -115,9 +121,11 @@ def validate_badging(badging, configuration="Debug"):
     require(packages == [APP_ID], f"Unexpected package identity: expected {APP_ID}; found {packages!r}")
     require(bool(minimums) and all(value == str(NATIVE_API) for value in minimums),
             f"Unexpected minimum SDK: expected {NATIVE_API}; found {minimums!r}")
+    targets = re.findall(r"^targetSdkVersion:\s*'([^']+)'\s*$", badging, re.MULTILINE)
+    require(targets == [str(TARGET_API)], f"Unexpected target SDK: expected {TARGET_API}; found {targets!r}")
     if configuration == "Release":
         require(not re.search(r"^application-debuggable\b", badging, re.MULTILINE), "Release APK is debuggable")
-    print(f"PASS APK identity: {packages[0]}; minimum SDK {NATIVE_API}", flush=True)
+    print(f"PASS APK identity: {packages[0]}; minimum SDK {NATIVE_API}; target SDK {TARGET_API}", flush=True)
 
 
 def build_profile(configuration, local_server):
@@ -130,18 +138,21 @@ def main():
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--ndk", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
-    parser.add_argument("--build-tools", default="36.0.0")
+    parser.add_argument("--build-tools", default=BUILD_TOOLS)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug",
                         help="Release uses full trimming by default; APKs are development-signed")
     parser.add_argument("--local-server", action="store_true",
-                        help="Experimental Release with the complete local server (no managed trimming or Mono AOT)")
+                        help="Experimental Release with the complete local server (no managed trimming or ReadyToRun)")
     args = parser.parse_args()
     profile = build_profile(args.configuration, args.local_server)
     local_server = args.configuration == "Debug" or args.local_server
     sdk, ndk, jdk = (p.resolve(strict=True) for p in (args.sdk, args.ndk, args.jdk))
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.build_tools), "Specify an installed stable build-tools version")
     tools = sdk / "build-tools" / args.build_tools
-    require((sdk / f"platforms/android-{COMPILE_API}/android.jar").is_file(), "Android SDK platform 36 is required")
+    for api in (COMPILE_API, MANAGED_COMPILE_API):
+        require((sdk / f"platforms/android-{api}/android.jar").is_file(), f"Android SDK platform {api} is required")
+    dotnet_sdk = run("dotnet", "--version", cwd=ROOT, capture=True).strip()
+    require(dotnet_sdk.startswith("11."), f"Select the .NET 11 SDK before building Android; found {dotnet_sdk}")
     require(properties(ndk / "source.properties")["Pkg.Revision"] == NDK_VERSION, f"Required NDK: {NDK_VERSION}")
     java = executable(jdk / "bin", "java")
     require(re.match(r"javac 21(?:\.|$)", run(executable(jdk / "bin", "javac"), "-version", capture=True).strip()), "Required JDK 21")
@@ -182,6 +193,7 @@ def main():
         verify_runtime(extracted_runtime, readelfs[0])
         # The SDK can strip native binaries, so record both input and packaged digests rather than assuming byte identity.
         record = {"configuration": args.configuration, "profile": profile, "local_server": local_server, "package": APP_ID, "min_api": NATIVE_API, "build_tools": args.build_tools,
+                  "managed_compile_api": MANAGED_COMPILE_API, "target_api": TARGET_API, "dotnet_sdk": dotnet_sdk,
                   "native_input": native_record, "content": content, "libraries": libraries, "apk_sha256": digest(apk)}
         manifest = work / "apk-build.json"
         manifest.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

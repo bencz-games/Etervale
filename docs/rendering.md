@@ -39,9 +39,12 @@ sources are in [shaders.md](shaders.md); option fields in [client-settings.md](c
 | `Rendering/PristonSceneTargets.cs` | HDR scene, motion, pre-pass targets; sky composition; caller target capture and restore. |
 | `Rendering/PristonShaderLibrary.cs` | Surface effects, frame constants, technique selection. |
 | `Rendering/PristonMaterial*.cs`, `PristonMaterialAdapter.cs` | Original material to runtime material: queue classification, textures and layers, roughness/reflectance/shading model. |
-| `Rendering/PristonTextureLoader.cs`, `PristonImageDecoder.cs`, `PristonMipChain.cs` | Texture decode off-thread, mip chain with alpha-coverage preservation, GPU upload. |
-| `Rendering/RenderBatch.cs`, `RenderStageHandle.cs`, `RenderQueueBuilder.cs`, `PristonRenderQueue.cs`, `BatchUploader.cs`, `PristonGpuMesh*.cs` | Batches, per-stage residency, culling and sorting, dynamic-buffer uploads. |
-| `Rendering/PristonModelAnimator.cs`, `AnimatedModelRuntime.cs`, `PristonSkinPalette.cs`, `PristonModelNormals.cs`, `PristonMotionSelection.cs`, `CrowdAnimationLod.cs` | Keyframe evaluation, animated scenery, bone palettes (current and previous pose), rebuilt normals, motion clip choice, the crowd level of detail of actor poses. |
+| `Rendering/PristonTextureLoader.cs`, `PristonImageDecoder.cs`, `PristonMipChain.cs` | Texture decode off-thread, mip chain with alpha-coverage preservation (each chain built level by level over the front of two working buffers, pooled and reused up to 1024x1024 texels), GPU upload. |
+| `Numerics/PristonSimd.cs` | Vector kernels over `Vector128/256/512` (SSE, AVX2, AVX-512 or NEON, whichever the JIT accelerates; scalar otherwise): bone matrix products, palette bounds, BMP row conversion, the alpha-coverage count. Each keeps the scalar code's operations and their order and never fuses a multiply and an add, so every width gives the scalar result bit for bit (`SimdTests`); the client log names the width at startup. |
+| `Rendering/RenderBatch.cs`, `RenderStageHandle.cs`, `RenderQueueBuilder.cs`, `PristonRenderQueue.cs`, `BatchUploader.cs`, `PristonGpuMesh*.cs`, `PristonStaticArena.cs` | Batches, per-stage residency and shared static buffers, culling and sorting, dynamic-buffer uploads. |
+| `Rendering/PristonModelAnimator.cs`, `AnimatedModelRuntime.cs`, `PristonSkinPalette.cs`, `PristonPaletteRows.cs`, `PristonPaletteAtlas.cs`, `PristonModelNormals.cs`, `PristonMotionSelection.cs`, `CrowdAnimationLod.cs` | Keyframe evaluation (each skeleton's channels prepared once as flat arrays of key frames and values, and its static objects' bind poses relative to their parents), animated scenery, bone palettes (current and previous pose) and the frame's palette atlas the vertex shaders read, rebuilt normals, motion clip choice, the crowd level of detail of actor poses. |
+| `Rendering/PristonActorBounds.cs` | A legacy actor's world bounds: its vertices boxed per palette bone at preparation, each box under its own bone's matrix, widened by the distortion's wobble (tighter than the bind box under every bone, so fewer shadow cascades, lamp faces and views take it). |
+| `Rendering/PristonVertexCacheOrder.cs` | Forsyth's vertex cache order: a character's meshes of materials drawn without blending are reordered at preparation (triangles and windings kept), so every pass transforms fewer vertices. |
 | `Rendering/PristonCamera*.cs` | Orbit camera, collision, field-of-view limits. |
 | `Rendering/PristonDayNightCycle.cs`, `DayNightSettings.cs` | Time of day, sun/moon direction and illuminance, sky colour, lamp factor, night hue. |
 | `Rendering/Lighting/` | Photometry and exposure, stage baked light and floor light field, shadow cascades, lamp shadows, light culling, transient lights, environment lighting, volumetric light, calibration spheres. |
@@ -125,7 +128,10 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 - Crowd level of detail (`CrowdAnimationLod`): a root actor samples its skeleton again every frame within 400 units of
   the focus of the last frame drawn (on screen or not), every second frame to 900, every fourth beyond and every eighth
   off screen (its last world bounds outside the view), staggered by its slot; a new motion is sampled at once, an actor
-  coming into view at once, and its world moves the palette every frame; the target frame's portrait actor
+  coming into view at once, and its world moves the palette every frame. The world and motion setters
+  (`SetActorWorld`, `SetActorMotion`, `RestartActorMotion`, `SeekActorMotion`) only store the change: the frame's
+  animation update finds it and updates each actor once, by these rules (at once only under
+  `UseExternalAnimationClock`, which runs no such update). The target frame's portrait actor
   (`PortraitActor`, set by `HudTargetPortrait`) samples every frame wherever it stands. The palette's pose is a copy
   (`ActorPose`), so bone queries and portraits evaluating into the animator's buffer never change what is drawn; an
   attached actor (a held weapon) hangs from that pose. The render statistics show the actors posed and the actors in the
@@ -164,6 +170,10 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 - A stage becomes a `RenderStageHandle`: static batches (merged by material when it has no scroll, wind, layers or
   transparency), animated scenery groups sharing bone palettes, a static shadow aggregate per grid cell, the stage's
   lights split into ground lights and glow (corona) lights, `PristonStageBakedLight` and `PristonStageLightField`.
+- The static batches and shadow aggregates of a stage share one vertex buffer and one index buffer
+  (`PristonStaticArena`): each mesh lies at its base vertex and start index, its indices relative to it (16-bit while
+  every mesh has at most 65535 vertices). The buffers are created once the stage's meshes are known; streaming creates
+  them in one step and copies one mesh a step. Scrolling batches keep their own dynamic buffers.
 - Stage normals: the stage file has none per vertex, so `PristonStageNormals` computes one per face corner over the whole
   stage before the faces are split by material: the area-weighted normals of every face touching the corner's position
   that leans at most 60 degrees (`CreaseDegrees`) from the corner's face. Faces of materials never drawn (invisible or without a texture) take no part, so a collision-only ramp or blocker on the ground's vertices does not bend it. Ground stays smooth across material and UV
@@ -171,11 +181,25 @@ map and a true-colour or run-length type. The stage collision reader does the sa
   rides on `PristonCornerVertex.Normal`; corners without one (models) are still averaged over their welded faces, and
   scrolling materials keep per-triangle normals.
 - Actors (`AddActor`) get GPU resources shared per `PristonActor`, a bone palette (at most 64 bones,
-  `PristonShaderLibrary.MaxBones`), rebuilt normals, and can be attached to a parent bone (`AttachActor`). A corner keeps
-  the file's smooth normal (as the original shades a body) while it lies within 40 degrees of the normal rebuilt from
-  the bind-pose faces, and takes the rebuilt one beyond (a hard edge the file averaged across). The rebuilt normal
-  averages the faces within 60 degrees of the corner's own, so hard surfaces keep their edges, except around a fold (a face creased against the faces across all three of its edges, the bend of a
-  low-polygon body), where every face around a position is averaged so the bend shades without a flat triangle.
+  `PristonShaderLibrary.MaxBones`; every palette a frame draws goes once into the palette atlas, below), rebuilt
+  normals, and can be attached to a parent bone (`AttachActor`). A corner keeps the file's smooth normal (as the
+  original shades a body) while it lies within 40 degrees of the normal rebuilt from the bind-pose faces, and takes the
+  rebuilt one beyond (a hard edge the file averaged across). The rebuilt normal averages the faces within 60 degrees of
+  the corner's own, so hard surfaces keep their edges, except around a fold (a face creased against the faces across all
+  three of its edges, the bend of a low-polygon body), where every face around a position is averaged so the bend shades
+  without a flat triangle.
+- Palette atlas (`PristonPaletteAtlas`, rows kept by `PristonPaletteRows`): every skinned pose a frame draws lives in
+  one `Vector4` texture (1024 rows a line, growing by whole lines), each palette's rows (three per bone) followed by its
+  previous frame's. After a queue is built (`PristonShaderLibrary.PlacePalettes`: the frame's opaque, cut-out,
+  transparent and shadow-caster queues, or a portrait's) its palettes are placed and uploaded once, before the first
+  pass; a draw passes only where its rows start (`PaletteBases`) instead of copying the palette into its constants
+  (about 6 KB a skinned draw, in the pre-pass, the lit pass, each cascade and each lamp face). A palette packed after
+  the placement, or placed for another motion frame, is placed again and uploaded at once
+  (`PristonRenderStats.LatePalettePlacements`, in the render benchmark's last frame). The rows start over each frame:
+  the upload is recorded in the frame's commands after every draw before it. Placement marks are unique across atlases
+  (each renderer keeps one). The vertex shaders read the same floats the constants held: rigid actors render as they
+  did, glTF actors (four weighted bones) within a few pixels of 3 levels, as the GPU compiler schedules the sums
+  differently.
 - Gameplay looks (`PristonRenderer.Appearance.cs`): `SetActorAppearance(handle, PristonActorAppearance)` sets a signed
   light tint (`Tint`, 1 = a white light added to the lit colour, negative takes light away; the surface shader's
   `ActorTint`), `Opacity` (below 1 the actor's batches move to the transparent queue, blend over the scene without
@@ -201,9 +225,9 @@ map and a true-colour or run-length type. The stage collision reader does the sa
 | 4 | `LampShadows` | shadows on, lamps lit, rows to redraw | Cube faces of new lamp rows and one other row in turn. |
 | 5 | `SkyCapture` | fog on, sky visible, sky changed | Four 32-px tiles of the dome for the fog colour. |
 | 6 | `Environment` | IBL on, every 250 ms | Six dome faces, SH irradiance, octahedral map, prefiltered atlas. |
-| 7 | `Sky` | always | Dome layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. |
+| 7 | `Sky` | always | Domes: their layers into the sky target (sRGB codes in half floats), then `SkyComposite` fills every scene target. Realistic sky: `SkyScene` straight into the scene's colour and motion, after the pre-pass's AO (between 9 and 10) only where no surface wrote a depth, else (no pre-pass, or a pre-passed surface whose blend reads the colour under it) over the whole target before the surfaces. |
 | 8 | `Prepass` | no MSAA, not `Overdraw` | Depth, linear depth, normals (smoothness in alpha), motion of opaque surfaces and cut-outs. |
-| 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | GTAO and contact shadows at half resolution, blur. |
+| 9 | `AmbientOcclusion` | pre-pass ran and AO or contact shadows on | Half-resolution depth copy, GTAO and contact shadows at half resolution, blur. |
 | 10 | `LightCulling` | any local light | 16x16 tile masks (depth-bounded after the pre-pass). |
 | - | (outline) | an actor with `SetActorOutline` | `DrawOutlines`: the actor flat in one colour, shifted 1.4 px scaled by the screen height over 600 (times the outline strength) in four directions, pushed back 16 units and writing depth, so the lit actor covers it and only a rim stays. |
 | 11 | `Opaque`, `Masked` | always | Lit pass; after the pre-pass it tests its surfaces for equal depth without writing it (cut-out texels the pre-pass discarded fail before shading). Without the pre-pass, TAA motion is written here. |
@@ -228,13 +252,13 @@ and lamps at full.
 
 | Target | Format | Notes |
 |---|---|---|
-| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite`. |
+| Scene colour + depth | HalfVector4, Depth32Float (reversed) | Pre-exposed linear radiance; MSAA when `Msaa`; `PreserveContents`, filled by `SkyComposite` or the realistic sky's `SkyScene`. With `Taa` and a viewport covering the caller's target, the caller's size times `renderScale` (as is every target below sized from the scene), the viewport scaled with it (`PristonSceneTargets.Viewport`). |
 | Motion | HalfVector4 | TAA only: uv motion, previous view depth, view depth (negative on cut-outs). |
 | Linear depth, normals | R32F, RGBA8 | Pre-pass only; `SceneLinearDepth` exposes the depth to effects (null without pre-pass). |
 | Sky | sRGB codes in half floats | Dome layers with original blends, or the realistic sky, decoded into the scene. |
 | Sun shadow atlas | D32F depth surface, `shadowMapSize` | 2x2 tiles from two cascades; casters write depth only (an opaque caster runs no pixel shader) and the lighting samples it; falls back by halves to 1024 if allocation fails. |
 | Lamp shadow atlas | R32F | One row per lamp, six faces of `lampShadowTileSize`. |
-| TAA history | 2 x HalfVector4 | Compressed colour and view depth, ping-pong. |
+| TAA history | 2 x HalfVector4 | Compressed colour and view depth, ping-pong; the caller's size, which the resolve outputs whatever the scene's. |
 | Environment | 64-px face atlas, octahedral 128 base + 5 levels atlas, 32x32 BRDF LUT, SH buffer (10 entries) | Rebuilt every 250 ms. |
 | Post | bloom pyramid (6 levels from half resolution), 8-bit LDR target for FXAA/SMAA, SMAA edges/weights | |
 
@@ -298,13 +322,26 @@ All light is photometric (`Lighting/PristonPhotometry.cs`, `PristonDayNightCycle
 
 With `realisticSky` on (`PristonRenderer.RealisticSky`), `PristonPhysicalSky` (`Shaders/Passes/Atmosphere.fx`) paints
 the sky instead of the painted domes over a game field outdoors (`FieldSky`, set by the game scene; the opening and the
-other screens keep their domes); the domes stay the classic sky. It writes display-referred sRGB into the same sky
-targets the domes use (`DrawPhysicalSky`), so the scene, the fog's sky capture and the image-based lighting take it as
-they took the domes.
+other screens keep their domes); the domes stay the classic sky. For the fog's sky capture and the image-based
+lighting it writes display-referred sRGB into the targets the domes use (`DrawPhysicalSky`, technique `Sky`, with an
+8-bit dither). For the scene it draws straight into the HDR colour and motion targets (`DrawSceneSky`, technique
+`SkyScene`: the same level over the display scale, brightened by a flash, the sky's motion marker and depth, no
+dither in half floats): after the depth pre-pass with a depth test (`PristonDepth.Read`, the full-screen triangle at
+the cleared depth), so only the pixels where the sky shows are shaded, and over the whole target before the surfaces
+without the pre-pass or when the queue holds a pre-passed surface whose blend reads the colour under it
+(`BlendsOverPrepass`: the lit pass draws only that surface at its pixels, so its translucent edges blend over the
+colour already there, which must be the sky's and not the target's last frame). A surface whose output alpha is 1
+does not read it: most of the original game's surfaces take the alpha blend at zero transparency over textures with
+full alpha (`PristonTextureLoader.IsOpaque`, a world BMP) and vertices with full alpha (`RenderBatch.OpaqueVertices`),
+so Ricarten's town draws the sky only where it shows. The domes' sky target and `SkyComposite` are not used then.
 
 - Atmosphere (after Hillaire 2020): the transmittance table (256 x 64) and the multiple scattering table (32 x 32) are
-  built once; the sky view (256 x 128, the sky's radiance around the viewer for the sun and the moon) every frame
-  (`UpdatePhysicalSky`, before the scene's targets bind). Rayleigh, Mie and ozone of a clear Earth day, lengths in km.
+  built once; the sky view (256 x 128, the sky's radiance around the viewer for the sun and the moon) whenever the sun
+  or the moon moves or the moon's light against the sun's changes, however little, so a moving sky changes without
+  steps; the exposure only scales its reads (`SkyViewLight`: both lights carry the same pre-exposure, so the scaled
+  table is the rebuilt one), with a rebuild past a factor of two. The moon's sky fades out of it as the sun climbs from
+  the horizon to about 3 degrees (`MoonSkyFades`), where it is a fraction of a level of the sun's, and is left out
+  above (`UpdatePhysicalSky`, before the scene's targets bind). Rayleigh, Mie and ozone of a clear Earth day, lengths in km.
 - Sun: the hour's direction (`PristonDayNightCycle`), 120000 lux outside the atmosphere in the frame's pre-exposed
   units; its disc (0.008 rad, limb-darkened, a soft edge) dimmed once by the air toward it, with the aureole the air
   scatters around it, and hidden by any cloud with a body (the share a cloud lets through would still clip white; the
@@ -324,31 +361,47 @@ they took the domes.
 - Cirrus: a few patches of fine fibres combed along the wind at 8 km, most of the sky left clear, under a clear sky
   and fading as the clouds gather.
 - Volumetric clouds (`cloudQuality`; after Schneider's Nubis): a cumulus layer from 1.5 to 4 km in a 64^3 half-float
-  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail) under a broad coverage pattern; the
-  coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes further in rain,
-  where a stratus deck fills the layer's lower half and the denser clouds go dark below. Single scattering with the
-  powder effect, a diffuse multiple-scattering term that keeps a deck's base grey, and the sky's light; a strike lights the clouds from inside on its side of the sky (`PristonWeather.FlashAzimuth`, added
-  as the sky draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the
-  weather's and stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root
-  down the height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each
-  2x2 block in turn each frame, blended 10 % into its history (`CloudHistory` keeps 90 %): a texel waits four frames at
-  most and the march's jitter averages over about forty. The history follows the clouds: each frame it is read where the cloud at a texel's
-  direction (a third of the way up the layer) was seen last frame, moved by the wind's and the camera's motion
-  (`CloudMotion`; a jump past 2 km, a warp, starts the clouds over), so a drifting cloud leaves no second, wavering
-  edge. The light march's samples are jittered each frame too, so the clouds' shading shows no drifting contour bands.
-  The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the light. The sky reads the
-  hemisphere through a Catmull-Rom spline, which keeps the clouds' edges and shows no grid. The eroding detail (a 1.4 km
-  tile) fades out between 12 and 30 km, where its cells would shimmer, and far clouds fade into the haze over 35 km. The
-  sun lights the clouds by day and the moon by night, and at night they keep a glow of their own (the night sky's, the
-  moon's and the town's), so a stormy night shows its deck; under a closing sky the far haze takes the deck's grey
-  instead of opening onto the horizon, the light that reaches the clouds turns grey as their ambient light does, and the
-  whole sky loses 90 % of its hue (`ClosedSkyGrey`), so a rain or a storm at dawn or dusk shows a grey deck and grey
-  fog, not an orange glow. A cloud with a body hides the stars and the moon as it hides the sun. Off: an
-  overcast sky turns a flat grey instead.
+  tiling noise volume (`PristonCloudNoise`: Perlin-Worley shape, Worley fBm detail; generated once on the thread pool from
+  the client's start and shared by every renderer, `Shared`) under a broad coverage pattern (one
+  slice of the volume's shape channel, baked into a 64^2 `HalfSingle` texture so a step reads it with one 2D fetch;
+  where the height profile cannot reach the coverage's threshold the step skips the shape noise, since the density is
+  zero there); the coverage grows from a fair sky's 30 % to 95 % of the visible sky as the clouds gather and closes
+  further in rain, where a stratus deck fills the layer's lower half and the denser clouds go dark below. Single
+  scattering with the powder effect, a diffuse multiple-scattering term that keeps a deck's base grey, and the sky's
+  light; a strike lights the clouds from inside on its side of the sky (`PristonWeather.FlashAzimuth`, added as the sky
+  draws, since the flash is too brief for the clouds' history). The clouds drift with a base wind plus the weather's and
+  stay in place as the camera moves. Their hemisphere (azimuth by elevation, the elevation's square root down the
+  height, so the low sky holds most texels) at 768 x 192, 1024 x 256 or 1536 x 384 marches one texel of each 2x2 block
+  in turn each march, blended 3 % into its history (`CloudHistory` keeps 97 %): a texel waits four marches at most and
+  the march's step jitter averages over about 130 marches (about two seconds at 60), so the texels updating in turn
+  leave no grain. A new sky (start, warp, quality change) fills each texel with one march and then takes a plain average
+  (the n-th march of a texel weighs 1 / (n + 1)) until the weight reaches 3 %, so its start shows no lattice. A march
+  after a second without the sky (underground), a turn of the sun or the moon past 0.02 rad (a set hour), a change of
+  coverage past 0.05 or of the exposure past a factor of two starts a new sky too, since the history holds another
+  light. Between marches the history, which holds pre-exposed light, takes the exposure's ratio (`CloudMotion.z`).
+  The clouds march, and their shadow redraws, at most 60 times
+  a second (`CloudMarchRate`, through the sun shadow's `FixedRateRefreshScheduler`), so a faster frame rate costs no
+  more cloud work a second; a frame between marches keeps the last one. The history follows the clouds: each march it is
+  read where the cloud at a texel's direction (a third of the way up the layer) was seen at the last one, moved by the
+  wind's and the camera's motion (`CloudMotion`; a jump past 2 km, a warp, starts the clouds over), so a drifting cloud
+  leaves no second, wavering edge. The light march's samples are jittered each march too, so the clouds' shading shows
+  no drifting contour bands. The march takes a step every 0.25 km of the layer crossed (12 to 48 steps) and 4 toward the
+  light. The history is moved through a Catmull-Rom spline, which keeps the clouds' edges. The sky reads the hemisphere
+  as the average of four bilinear reads half a texel around the direction on each axis (`ShownClouds`): the texel marched
+  last stands out from the rest of its 2x2 block, a pattern two texels wide that this average cancels at every sub-texel
+  position, where a spline would sharpen it into a grain that grows as the clouds drift. The
+  eroding detail (a 1.4 km tile) fades out between 12 and 30 km, where its cells would shimmer, and far clouds fade into
+  the haze over 35 km. The sun lights the clouds by day and the moon by night, and at night they keep a glow of their
+  own (the night sky's, the moon's and the town's), so a stormy night shows its deck; under a closing sky the far haze
+  takes the deck's grey instead of opening onto the horizon, the light that reaches the clouds turns grey as their
+  ambient light does, and the whole sky loses 90 % of its hue (`ClosedSkyGrey`), so a rain or a storm at dawn or dusk
+  shows a grey deck and grey fog, not an orange glow. A cloud with a body hides the stars and the moon as it hides the
+  sun. Off: an overcast sky turns a flat grey instead.
 - Cloud shadows: the clouds' transmittance toward the sun over 6 km around the camera (256^2), read by the surfaces'
   sun term (`Surface.fx` `CloudShadowAt`, `PristonCloudShadowFrame`) at the clear share of the sky (an overcast sky
   already dims the sun evenly), only while the sun stands more than about 3 degrees up
-  (`PristonPhysicalSky.SunCastsCloudShadows`, a sine of 0.05).
+  (`PristonPhysicalSky.SunCastsCloudShadows`, a sine of 0.05). A march drawing no shadow (strength 0) skips its pass;
+  the strength the surfaces read comes from the same march.
 
 ## Weather
 
@@ -402,10 +455,23 @@ they took the domes.
   follows its focus by whole texels (`FollowFocus`: the sub-texel part of the focus's travel across the light is kept as
   a residual), so a still receiver keeps its place in the texel grid while the camera moves, and a turning sun pivots
   the grid about the focus, so still shadow edges stay in place. Cascades 0-1 refresh every update, 2 every second, 3
-  every fourth; a new light direction or a focus jump over 350 units refreshes all. Refresh rate `shadowUpdateRate`
-  (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades 0-1 still redraw every frame on their
-  current fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
-  character lit from behind). Characters and monsters receive the sun's shadow 40 units further along the light
+  every fourth on a refresh 2 skips, so no refresh draws more than three tiles; while the frame rate, smoothed over about
+  20 frames, is above 125 FPS (until it falls below 115) cascade 1 takes every other refresh instead (those 2 skips), so
+  its shadows still update at least 60 times a second; a new light direction or a focus jump over 350 units refreshes
+  all. Refresh rate `shadowUpdateRate` (`FixedRateRefreshScheduler`), halved by moonlight. Between refreshes cascades
+  0-1 (cascade 0 and every other frame cascade 1 at a high frame rate, `NearMaskFor`) still redraw on their current
+  fit, so the characters near the camera cast from their current pose (a caster a refresh old darkens a running
+  character lit from behind). With `shadowUpdateRate` 0 every frame refits the cascades it redraws every frame
+  (`EveryFrameMask`), so their casters are also culled to their receivers' light-space footprint (`ReceiverFootprint`: the camera slice and the previous slice's blend
+  band, widened by 24 texels of filter reach, and the farthest receiver from the light) and to the slice's own planes
+  (its near and far depths and four sides, widened by the same reach): a caster wholly outside one of them whose shadow,
+  swept along the light, never turns toward its inside shadows none of the slice; a map kept for later frames
+  keeps its whole light box, which covers a camera that has turned since. Every cascade past the first also skips the
+  casters whose shadow cannot reach a receiver that reads it (`ReachesReceivers`): a receiver reads cascade k only at a
+  view depth of at least its near (the previous slice's blend band), so at least that far from the eye, whatever way the
+  camera turns; a caster whose box swept along the light to the lowest stage, widened by the filter's reach, lies wholly
+  nearer than that (less `EyeTravel`, 100 units) shadows none of them. A kept cascade is refitted once the eye has moved
+  farther than `EyeTravel` from where it was fitted. Characters and monsters receive the sun's shadow 40 units further along the light
   (`ActorShadowBias`), so their own thin low-polygon bodies do not shade themselves in flickering triangles while
   buildings and trees still shade them. Over a cascade's blend band both cascades are sampled and blended, never one
   picked per pixel by noise. The filter is a continuous tent (`ShadowTent`): every texel it reaches is weighted by its
@@ -413,14 +479,16 @@ they took the domes.
   5x5 tent, nine gathers. PCSS by day (light radius tangent 0.01): the 3x3 tent (four gathers), whose blocker count two
   rings of corners three and five texels out extend; a penumbra wider than 1.5 texels (tall casters far above the
   receiver) blends by 3 texels into a 16-tap disk of its radius, turned per pixel but not per frame, so the edges hold
-  still on animated characters and without the temporal anti-aliasing. Casters draw two-sided; the wind/water
+  still on animated characters and without the temporal anti-aliasing. Casters draw two-sided, but for the sun's
+  cascades a character's single-sided materials (not glTF) cull their back faces: a closed mesh's faces toward the light
+  hold the depth nearest it either way. A character's shadow aggregate is split by sidedness for this. The wind/water
   displacement matches the lit pass.
 - **Lamp shadows** (`Lighting/PristonLampShadows.cs`): the `lampShadowCount` lamps nearest the focus (after the
   transient lights) keep a row of six 90-degree cube faces storing distance / radius. A lamp keeps its row while it
   stays near; new rows draw at once, the others on every frame a skinned caster's bounds meet the lamp's sphere (and once
   more after the last one left, to clear its shadow), so the shadows follow moving actors without steps. Only skinned
-  batches (actors, animated props)
-  cast; the stage's own occlusion is in its authored light. The edge takes the 5x5 tent (`ShadowTent`), the same in every
+  batches (actors, animated props) cast, those within the lamp's radius gathered once for its six faces (one farther
+  away stands beyond every receiver it lights); the stage's own occlusion is in its authored light. The edge takes the 5x5 tent (`ShadowTent`), the same in every
   frame, not a few fixed taps that would print stepped copies of the silhouette. Characters and monsters do not receive lamp shadows
   (`ActorReceiver`): their smooth-shaded low-polygon bodies would be cut by the hard facets of their own and each
   other's silhouettes; they still cast onto the stage.
@@ -432,10 +500,11 @@ they took the domes.
 
 ## Screen-space and image-based passes
 
-- **GTAO and contact shadows** (`Post/PristonScreenOcclusion.cs`): radius 90 units, at most 48 half-res pixels; contact
-  march 24 units toward the sun with 12-unit thickness and a fixed per-pixel jitter, sun only. The lit pass upsamples by
-  depth; AO also gives specular occlusion. The sun's visibility is the darker of the contact shadow and the cascades,
-  so a surface both shade is not darkened twice; characters and monsters take no contact shadows (the march across
+- **GTAO and contact shadows** (`Post/PristonScreenOcclusion.cs`): radius 90 units, at most 48 half-res pixels, its
+  horizon steps reading a half-resolution copy of the depth (one texel per pixel); the contact march, 24 units toward
+  the sun with 12-unit thickness and a fixed per-pixel jitter, reads the full-resolution depth, sun only. The lit pass
+  upsamples by depth; AO also gives specular occlusion. The sun's visibility is the darker of the contact shadow and
+  the cascades, so a surface both shade is not darkened twice; characters and monsters take no contact shadows (the march across
   their thin bodies left dark patches that moved with the view and the pose).
 - **Image-based lighting** (`Lighting/PristonEnvironmentLighting.cs`): dome faces at 64 px, SH irradiance scaled to the
   light model's sky light (dome at most at its visible level, a uniform fill for the rest), five GGX levels from a
@@ -443,7 +512,8 @@ they took the domes.
   hemispherical sky/ground ambient.
 - **SSR** (`Post/PristonScreenReflections.cs`): rays up to 3000 units, after the opaque queues; a miss keeps the IBL.
 - **Volumetric light** (`Lighting/PristonVolumetricLight.cs`): extinction 4e-5 per unit with a 600-unit scale height
-  around 50 units below the focus, anisotropy 0.6, march to the fog start (at most 6000), history weight 0.125. The sky
+  around 50 units below the focus, anisotropy 0.6, march to the fog start (at most 6000), history weight 0.125. The
+  accumulation is upsampled by a 2x2 joint bilateral filter (bilinear in distance, steep in depth). The sky
   holds the air's own haze, so in front of it (and of what writes no depth, such as water) that share only darkens
   where shadowed; a thicker medium (the morning mist's) veils and dims it by the share the sky lacks (`SkyHaze`), so a
   misty sky and the water take the haze the surfaces do.
@@ -451,13 +521,36 @@ they took the domes.
 ## Anti-aliasing
 
 - **TAA** (`Post/PristonTemporalAntiAliasing.cs`): Halton (2, 3) jitter of 8 samples; current weight 0.08 at rest to
-  0.25 at 8 px/frame; variance clip gamma 1.25 over the 3x3 neighbourhood (a 5-tap cross left jittered stone and
+  0.35 at 3 px/frame, the ramp starting at 0.5 px (`StillSpeed`: leaves swaying and water rippling keep the weight at
+  rest, where a heavier current frame shows the jitter as a pulse); a camera following a walking character keeps 79 %
+  of the still frame's high-frequency detail (`--capture-motion`); variance clip gamma 1.25 over the 3x3 neighbourhood (a 5-tap cross left jittered stone and
   gold trims shimmering); Gaussian reconstruction of the current frame with sharpness 5 (a third of a pixel); the
   final pass's sharpening gets 0.4 more (capped at 1), since the average of the jittered frames keeps only about two
   thirds of fine texture contrast; depth tolerance 0.06; motion of skinned actors from the previous bone
-  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame), of wind and water from the previous
-  animation time. Volumetric and AO noise rotate per frame only with TAA.
-- **MSAA:** scene target requests 2-4 samples, negotiated against HDR colour and depth support; zero means single-sampled.
+  palette (`PristonSkinPalette` keeps the previous pose, stamped per motion frame, and the atlas holds it after the
+  current one; a palette not packed in the motion frame, a still actor whose pose the level of detail kept, is placed
+  once and read as both), of wind and water from the previous animation time. Cut-outs (foliage, flagged by a negative depth
+  in the motion target) take a current weight of up to 0.3 and a gamma down to 0.9 in step with their speed (from 0.5,
+  full at 3 px/frame), so moving leaves leave no ghost in the gaps, while leaves at rest keep the long history and show no
+  frame's jitter over their fine texture. The current frame's nine Gaussian weights depend only on the jitter and are
+  computed once a frame (`ReconstructionWeights`). Volumetric and AO noise rotate per frame only with TAA.
+  Below 100% `renderScale` the `Upscale` technique resolves into the caller's size: the same Gaussian, now of each
+  input neighbour's jittered sample's distance (in input pixels) from the output pixel, computed per pixel, and the
+  current weight times the nearest sample's weight, so an output pixel far from every sample keeps more of its
+  history; the jitter keeps its eight samples (a longer sequence moved the sky more from frame to frame). The scene's
+  surfaces read their textures with a LOD bias of log2 of the scale
+  (`FRAME_CONSTANTS` `MipBias`); the shadow casters and the sky's capture and environment faces, whose resolution is
+  not the scene's, read them without it. The hover outline is measured in output pixels. The temporal `renderScale` takes priority over `sceneScalePercent`
+when TAA is enabled, the viewport covers its target and `renderScale`
+is below 100%. Otherwise, full back-buffer rendering can use
+`sceneScalePercent`, preserving the mobile resolution policy.
+The output resolution is tracked separately from the scene resolution.
+
+- **Draw order:** a material's state sort key holds 16 bits of an FNV-1a hash of its base texture's name past the
+  loader's absolute folder, folded to lower case, so batches tied in state and depth draw in one order on every install
+  and in every process (an object's own hash code depends on what else the process allocated).
+- **MSAA:** scene target requests 2-4 samples, negotiated against HDR colour
+  and depth support; zero means single-sampled.
   The back buffer is never multisampled.
 - **FXAA / SMAA 1x:** on the 8-bit display image after the final pass.
 
@@ -515,7 +608,8 @@ they took the domes.
 - MonoGame clears `DiscardContents` targets on bind; scene, shadow and LDR targets are `PreserveContents` on purpose.
 - Skinned meshes cull back faces like the stage (`PristonRasterizerStates.SingleSided`) unless the material is
   two-sided; drawn two-sided, the inner and back faces of clothes show through as dark triangles and fight the front
-  faces while the model moves. Shadow casters draw two-sided.
+  faces while the model moves. Shadow casters draw two-sided, except a character's single-sided materials in the
+  sun's cascades (see the sun shadow above).
 - Cut-outs must stay in the alpha-tested queue (pre-pass depth, motion, AO); moving foliage to the blended queue makes
   it take the depth, motion and fog of what is behind (ghosted canopies under TAA).
 - `_sunElevation` holds the sine of the elevation; thresholds such as `> -0.05` are in sine, not radians.

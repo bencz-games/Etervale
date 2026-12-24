@@ -44,12 +44,29 @@ internal sealed class PristonMaterialRuntime
         Blinking = blinking;
         WindAmplitudeX = windAmplitudeX;
         WindAmplitudeZ = windAmplitudeZ;
-        var textureHash = textures.Length == 0 ? 0 : textures[0].GetHashCode() & 0xFFFF;
+        var textureHash = textures.Length == 0 ? 0u : TextureSortKey(textures[0]);
         SortKey = ((ulong)(alphaTest ? 1u : 0u) << 48)
             | ((ulong)(transparent ? 1u : 0u) << 47)
             | ((ulong)(twoSided ? 1u : 0u) << 46)
             | ((ulong)(blendType & 0xFFFF) << 16)
-            | (uint)textureHash;
+            | textureHash;
+    }
+
+    // The base texture's part of SortKey: 16 bits of an FNV-1a hash (over UTF-16 units) of its name folded to lower case,
+    // past the absolute folder PristonTextureLoader keys it by (up to the first '|'), so batches tied in the state key
+    // and the depth draw in one order on every install and in every process; an object's own hash code depends on what
+    // else the process allocated, and with it which of two coplanar faces draws last.
+    private static uint TextureSortKey(Texture2D texture)
+    {
+        ReadOnlySpan<char> name = texture.Name ?? string.Empty;
+        var folder = name.IndexOf('|');
+        var hash = 2166136261u;
+        foreach (var character in folder >= 0 ? name[(folder + 1)..] : name)
+        {
+            hash = (hash ^ char.ToLowerInvariant(character)) * 16777619u;
+        }
+
+        return hash & 0xFFFF;
     }
 
     public Texture2D[] Textures { get; }

@@ -150,7 +150,8 @@ public sealed class HudChatBubbles
     }
 
     // The fill is one translucent tile stretched over the inside; the border is cut from the corner, edge and tail tiles
-    // (the shop sign's own tiles for a sign).
+    // (the shop sign's own tiles for a sign). The border's tiles do not overlap, so each edge's run is drawn whole before
+    // the next: the sprite batch draws one texture's run at once.
     public static void DrawFrame(HudPainter painter, int x, int y, int width, int lineHeight, int lineCount, bool tail, bool selected, bool framed = true,
         bool shop = false)
     {
@@ -169,6 +170,11 @@ public sealed class HudChatBubbles
             {
                 var tile = Math.Min(16, content - offset);
                 painter.Stretch(set[3], new Rectangle(x, y + 4 + offset, 4, tile), new Rectangle(0, 0, 4, tile));
+            }
+
+            for (var offset = 0; offset < content; offset += 16)
+            {
+                var tile = Math.Min(16, content - offset);
                 painter.Stretch(set[5], new Rectangle(x + 14 + width, y + 4 + offset, 4, tile), new Rectangle(12, 0, 4, tile));
             }
 
@@ -177,6 +183,11 @@ public sealed class HudChatBubbles
             {
                 var tile = Math.Min(6, width - offset);
                 painter.Stretch(set[1], new Rectangle(x + 11 + offset, y, tile, 4), new Rectangle(0, 0, tile, 4));
+            }
+
+            for (var offset = 0; offset < width; offset += 6)
+            {
+                var tile = Math.Min(6, width - offset);
                 if (tailStart < 0 || offset < tailStart || offset >= tailStart + 12)
                 {
                     painter.Stretch(set[7], new Rectangle(x + 11 + offset, bottom, tile, 2), new Rectangle(0, 4, tile, 2));

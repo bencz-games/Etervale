@@ -20,7 +20,7 @@ struct Surface
 // Base colour and coverage only (shadow casters, alpha test).
 float4 SampleBaseColor(float2 uv, float4 vertexColour)
 {
-    float4 texel = BaseColorMap.Sample(BaseColorSampler, uv);
+    float4 texel = BaseColorMap.SampleBias(BaseColorSampler, uv, MipBias);
     return BaseColorFactor * float4(texel.rgb * vertexColour.rgb, texel.a * vertexColour.a);
 }
 
@@ -56,8 +56,8 @@ Surface SampleSurface(float2 uv0, float2 layerUv, float4 vertexColour, float3 no
 {
     Surface s;
     float4 base = SampleBaseColor(uv0, vertexColour);
-    float2 layerDx = ddx(layerUv);
-    float2 layerDy = ddy(layerUv);
+    float2 layerDx = ddx(layerUv) * exp2(MipBias);
+    float2 layerDy = ddy(layerUv) * exp2(MipBias);
     s.Albedo = base.rgb;
     s.Alpha = base.a;
     s.Reflection = 0.0;

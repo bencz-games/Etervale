@@ -121,8 +121,8 @@ public sealed record OwnerState(
     private static IReadOnlyList<OwnedSkillView> SkillViews(PristonTale.Simulation.Skills.LearnedSkills skills) =>
         Array.AsReadOnly(skills.Ranks.Select(pair => new OwnedSkillView(pair.Key, pair.Value, skills.UsesOf(pair.Key))).ToArray());
 
-    // An unchanged owner returns the previous instance (which the encoder skips); otherwise the state is built in full and
-    // compared as a record, the lists reused while their revision holds.
+    // An unchanged owner returns the previous instance (which the encoder skips), and one whose life, mana or stamina alone
+    // changed a copy of it; otherwise the state is built in full, the lists reused while their revision holds.
     public static OwnerState Capture(PlayerCharacter character, OwnerState previous = null, long nowSeconds = 0)
     {
         var attributes = character.Attributes;
@@ -134,6 +134,13 @@ public sealed record OwnerState(
         if (previous is not null && previous.Stamp == stamp)
         {
             return previous;
+        }
+
+        // Every other member derives from the stamp's other members (none reads the current life, mana or stamina), so a
+        // change of those alone keeps the rest.
+        if (previous is not null && previous.Stamp with { Life = stamp.Life, Mana = stamp.Mana, Stamina = stamp.Stamina } == stamp)
+        {
+            return previous with { Life = character.Life, Mana = character.Mana, Stamina = character.Stamina, Stamp = stamp };
         }
 
         var items = previous is not null && previous.InventoryRevision == character.InventoryRevision ? previous.Items : ProjectItems(character);

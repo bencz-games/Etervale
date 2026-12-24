@@ -35,7 +35,7 @@ internal sealed class PristonShaderLibrary : IDisposable
     private const float AlphaCutoff = PristonTextureLoader.AlphaCutoffByte / 255f;
     internal const int MaxLocalLightCount = 32;
 
-    // The skinning palette holds 64 affine bones (Shaders/Vertex/SkinningDecl.hlsli MAX_BONES).
+    // The bones of one skinned batch: a palette (PristonSkinPalette) holds at most this many.
     internal const int MaxBones = 64;
 
     // Water ripple and wind use angular frequencies of 1.7, 1.9, 0.45 and 0.5 rad/s (VertexAnimation.hlsli).
@@ -46,6 +46,7 @@ internal sealed class PristonShaderLibrary : IDisposable
     private readonly SurfaceEffect _static;
     private readonly SurfaceEffect _skinned;
     private readonly SurfaceEffect _gltf;
+    private readonly PristonPaletteAtlas _palettes;
     private readonly Vector4[] _lightPositions = new Vector4[MaxLocalLightCount];
     private readonly Vector4[] _lightColors = new Vector4[MaxLocalLightCount];
     private readonly CascadeConstants _cascades = new();
@@ -61,16 +62,31 @@ internal sealed class PristonShaderLibrary : IDisposable
         _static = new SurfaceEffect(LoadRequired(content, StaticSurfaceAsset, log), ShaderVertexFactory.Static, neutral, _allLights, _noEnvironment);
         _skinned = new SurfaceEffect(LoadRequired(content, SkinnedSurfaceAsset, log), ShaderVertexFactory.Skinned, neutral, _allLights, _noEnvironment);
         _gltf = new SurfaceEffect(LoadRequired(content, GltfSurfaceAsset, log), ShaderVertexFactory.Gltf, neutral, _allLights, _noEnvironment);
+        _palettes = new PristonPaletteAtlas(neutral.GraphicsDevice);
     }
+
+    // Skinned palettes placed and uploaded after the frame's placement (PristonPaletteAtlas.LatePlacements).
+    public int LatePalettePlacements => _palettes.LatePlacements;
 
     // Material texture parameter changes since BeginFrame (identical rebinds are skipped and not counted).
     public int TextureChanges => _static.TextureChanges + _skinned.TextureChanges + _gltf.TextureChanges;
 
-    public void BeginFrame()
+    public void BeginFrame(uint motionFrame)
     {
         _static.TextureChanges = 0;
         _skinned.TextureChanges = 0;
         _gltf.TextureChanges = 0;
+        _palettes.BeginFrame(motionFrame);
+    }
+
+    // The palettes of every skinned batch the frame's passes draw, in the atlas before the first pass.
+    public void PlacePalettes(PristonRenderQueue<RenderBatch> queue)
+    {
+        _palettes.PlaceQueue(queue.Opaque);
+        _palettes.PlaceQueue(queue.AlphaTest);
+        _palettes.PlaceQueue(queue.Transparent);
+        _palettes.PlaceQueue(queue.ShadowCasters);
+        _palettes.Upload();
     }
 
     internal static float VertexAnimationSeconds(uint renderTimeMs) =>
@@ -78,6 +94,7 @@ internal sealed class PristonShaderLibrary : IDisposable
 
     public void ApplyFrame(PristonFrameContext frame)
     {
+        _palettes.MotionFrame = frame.Motion.Frame;
         var lights = frame.Lighting.PointLights;
         var count = Math.Min(lights.Count, MaxLocalLightCount);
         Array.Clear(_lightPositions);
@@ -162,9 +179,6 @@ internal sealed class PristonShaderLibrary : IDisposable
         return _static.Select(_static.SurfaceTechnique(material.AlphaTest, prepass));
     }
 
-    // The static effect's technique that clears one cascade tile of the shadow atlas.
-    public Effect SelectShadowClear() => _static.Select(_static.ShadowClear);
-
     // Sky dome layers: unlit radiance, the layer's opacity cross-fading two sky profiles.
     public Effect SelectSky(PristonMaterialRuntime material, Texture2D texture, Vector2 uvScrollOffset, float opacity)
     {
@@ -187,7 +201,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         float wobblePhase = 0f,
         bool actor = false)
     {
-        _skinned.SetBonePalette(palette);
+        _skinned.SetBonePalette(_palettes.Bases(palette), _palettes.Texture);
         _skinned.SetDrawLight(floorLight);
         var overlay = shade?.Overlay;
         _skinned.ApplyMaterial(material, texture, uvScrollOffset, overlay is null ? layerOffset : new Vector2(overlayOffset, 0f), 1f, rimColor, overlay);
@@ -213,7 +227,7 @@ internal sealed class PristonShaderLibrary : IDisposable
 
     public Effect SelectSkinnedShadow(PristonMaterialRuntime material, Texture2D texture, PristonSkinPalette palette, Vector2 uvScrollOffset)
     {
-        _skinned.SetBonePalette(palette);
+        _skinned.SetBonePalette(_palettes.Bases(palette), _palettes.Texture);
         _skinned.ApplyCaster(material.AlphaTest ? texture : null, uvScrollOffset);
         return _skinned.Select(material.AlphaTest ? _skinned.CasterMasked : _skinned.Caster);
     }
@@ -231,7 +245,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         float wobblePhase = 0f,
         bool actor = false)
     {
-        _gltf.SetBonePalette(palette);
+        _gltf.SetBonePalette(_palettes.Bases(palette), _palettes.Texture);
         _gltf.SetDrawLight(floorLight);
         _gltf.ApplyGltfMaterial(material, rimColor);
         _gltf.ApplyGltfOverlay(shade?.Overlay, overlayOffset);
@@ -249,7 +263,7 @@ internal sealed class PristonShaderLibrary : IDisposable
 
     public Effect SelectGltfShadow(GltfMaterialRuntime material, PristonSkinPalette palette)
     {
-        _gltf.SetBonePalette(palette);
+        _gltf.SetBonePalette(_palettes.Bases(palette), _palettes.Texture);
         _gltf.ApplyGltfMaterial(material, Vector3.Zero);
         return _gltf.Select(material.Queue.AlphaTest ? _gltf.CasterMasked : _gltf.Caster);
     }
@@ -259,6 +273,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         _static.Dispose();
         _skinned.Dispose();
         _gltf.Dispose();
+        _palettes.Dispose();
     }
 
     internal static Effect LoadRequired(ContentManager content, string assetName, IClientLog log)
@@ -342,8 +357,8 @@ internal sealed class PristonShaderLibrary : IDisposable
         private readonly EffectParameter _drawOpacity;
         private readonly EffectParameter _drawLight;
         private float _drawLightValue = float.NaN;
-        private readonly EffectParameter _bonePalette;
-        private readonly EffectParameter _previousBonePalette;
+        private readonly EffectParameter _paletteBases;
+        private readonly EffectParameter _paletteAtlas;
         private readonly EffectParameter _previousViewProjection;
         private readonly EffectParameter _motionParams;
         private readonly EffectParameter _emissionScale;
@@ -354,6 +369,7 @@ internal sealed class PristonShaderLibrary : IDisposable
         private readonly EffectParameter _exposure;
         private readonly EffectParameter _sunDirection;
         private readonly EffectParameter _frameTime;
+        private readonly EffectParameter _mipBias;
         private readonly EffectParameter _sunColor;
         private readonly EffectParameter _displayOutput;
         private readonly EffectParameter _skyAmbient;
@@ -444,10 +460,8 @@ internal sealed class PristonShaderLibrary : IDisposable
         private Vector4 _wind;
         private bool _water;
         private bool _hasVertexAnimation;
-        private PristonSkinPalette _palette;
-        private uint _paletteRevision;
-        private uint _motionFrame;
-        private uint _paletteMotionFrame;
+        private Vector4 _bases = new(-1f);
+        private Texture2D _atlas;
 
         public SurfaceEffect(Effect effect, ShaderVertexFactory factory, Texture2D neutral, StructuredBuffer allLights,
             StructuredBuffer noEnvironment)
@@ -460,7 +474,6 @@ internal sealed class PristonShaderLibrary : IDisposable
             Masked = Technique("Masked");
             Prepass = Technique("Prepass");
             PrepassMasked = Technique("PrepassMasked");
-            ShadowClear = factory == ShaderVertexFactory.Static ? Technique("ShadowClear") : null;
             Caster = Technique("ShadowCaster");
             CasterMasked = Technique("ShadowCasterMasked");
             Sky = factory == ShaderVertexFactory.Static ? Technique("Sky") : null;
@@ -475,8 +488,8 @@ internal sealed class PristonShaderLibrary : IDisposable
             _reflexLayers = Parameter("ReflexLayers");
             _drawOpacity = Parameter("DrawOpacity");
             _drawLight = Parameter("DrawLight");
-            _bonePalette = Parameter("BonePalette");
-            _previousBonePalette = Parameter("PreviousBonePalette");
+            _paletteBases = Parameter("PaletteBases");
+            _paletteAtlas = Parameter("PaletteAtlas");
             _previousViewProjection = Parameter("PreviousViewProjection");
             _motionParams = Parameter("MotionParams");
             _emissionScale = Parameter("EmissionScale");
@@ -487,6 +500,7 @@ internal sealed class PristonShaderLibrary : IDisposable
             _exposure = Parameter("Exposure");
             _sunDirection = Parameter("SunDirection");
             _frameTime = Parameter("FrameTime");
+            _mipBias = Parameter("MipBias");
             _sunColor = Parameter("SunColor");
             _displayOutput = Parameter("DisplayOutput");
             _skyAmbient = Parameter("SkyAmbient");
@@ -586,7 +600,6 @@ internal sealed class PristonShaderLibrary : IDisposable
         public EffectTechnique Masked { get; }
         public EffectTechnique Prepass { get; }
         public EffectTechnique PrepassMasked { get; }
-        public EffectTechnique ShadowClear { get; }
         public EffectTechnique Sky { get; }
         public EffectTechnique Caster { get; }
         public EffectTechnique CasterMasked { get; }
@@ -629,6 +642,7 @@ internal sealed class PristonShaderLibrary : IDisposable
             _exposure?.SetValue(frame.Exposure);
             _sunDirection?.SetValue(-Vector3.Normalize(lighting.Sun.Direction));
             _frameTime?.SetValue(constants.AnimationTime);
+            _mipBias?.SetValue(frame.MipBias);
             _sunColor?.SetValue(lighting.Sun.DiffuseColor);
             _displayOutput?.SetValue(frame.DisplayOutput ? 1f : 0f);
             _skyAmbient?.SetValue(lighting.AmbientColor);
@@ -637,7 +651,6 @@ internal sealed class PristonShaderLibrary : IDisposable
             var motion = frame.Motion;
             _previousViewProjection?.SetValue(motion.Enabled ? motion.PreviousViewProjection : frame.View * frame.Projection);
             _motionParams?.SetValue(new Vector4(motion.JitterClip, constants.PreviousAnimationTime, motion.Enabled ? 1f : 0f));
-            _motionFrame = motion.Frame;
             _debugView?.SetValue(frame.DebugView == PristonDebugView.ExposureFalseColour ? 0f : (float)frame.DebugView);
             _blinkPulse?.SetValue(constants.BlinkPulse);
             var fog = frame.Fog;
@@ -700,26 +713,30 @@ internal sealed class PristonShaderLibrary : IDisposable
             _localLightColor?.SetValue(lightColors);
         }
 
+        // The shadow maps' resolution is not the scene's: their casters read the textures without the scene's LOD bias,
+        // until the next ApplyFrame.
         public void ApplyCasterFrame(Matrix viewProjection, float animationTime, Vector4 casterLight)
         {
+            _mipBias?.SetValue(0f);
             _casterViewProjection?.SetValue(viewProjection);
             _casterLight?.SetValue(casterLight);
             _vertexAnimTime?.SetValue(animationTime);
         }
 
-        // Packing happens once per pose in the owner, not once per material and shadow pass.
-        public void SetBonePalette(PristonSkinPalette palette)
+        // Where the draw's pose and its previous frame's pose start in the atlas (PristonPaletteAtlas.Bases).
+        public void SetBonePalette(Vector4 bases, Texture2D atlas)
         {
-            if (ReferenceEquals(_palette, palette) && _paletteRevision == palette.Revision && _paletteMotionFrame == _motionFrame)
+            if (bases != _bases)
             {
-                return;
+                _paletteBases?.SetValue(bases);
+                _bases = bases;
             }
 
-            _bonePalette?.SetValue(palette.ShaderRows);
-            _previousBonePalette?.SetValue(palette.PreviousRows(_motionFrame));
-            _palette = palette;
-            _paletteRevision = palette.Revision;
-            _paletteMotionFrame = _motionFrame;
+            if (!ReferenceEquals(atlas, _atlas))
+            {
+                _paletteAtlas?.SetValue(atlas);
+                _atlas = atlas;
+            }
         }
 
         public void SetVertexAnimation(Vector4 windParams, bool water)

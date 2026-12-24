@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using PristonTale.Engine3D.Rendering.Gltf;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -166,7 +167,7 @@ public sealed partial class PristonRenderer
             var palette = batch.SkinPalette;
             PristonActorPalette.Fill(transforms, bones, world, attached: false, palette.Matrices);
             palette.Pack(_motionFrame);
-            var batchBounds = TransformBoundsByPalette(batch.SkinnedBounds, palette.Matrices);
+            var batchBounds = PristonSimd.TransformBounds(batch.SkinnedBounds, palette.Matrices);
             bounds = first ? batchBounds : BoundingBox.CreateMerged(bounds, batchBounds);
             first = false;
         }

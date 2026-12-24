@@ -1,4 +1,6 @@
 // Screen-space occlusion at half resolution from the depth pre-pass (PristonScreenOcclusion):
+//  - Downsample: one full-resolution depth texel per half-resolution pixel, which the horizon steps read (their taps
+//    land on half-resolution pixels, so a compact copy keeps them in the texture cache);
 //  - Occlusion: ground-truth ambient occlusion (Jimenez et al. 2016, "Practical Real-Time Strategies for Accurate
 //    Indirect Occlusion"; the structure of Intel's XeGTAO): two slices with three horizon steps each way per pixel,
 //    rotated and jittered by a 4x4 interleaved pattern; and contact shadows: a short ray march toward the sun through
@@ -27,19 +29,20 @@ cbuffer AmbientOcclusionConstants : register(b0)
 };
 
 Texture2D<float4> DepthMap : register(t0);    // R32F view depth (60000 or more: sky)
-Texture2D<float4> NormalMap : register(t1);   // RGBA8 world normal * 0.5 + 0.5
+Texture2D<float4> NormalMap : register(t1);   // RGBA8 world normal * 0.5 + 0.5; read per texel, no sampler
 Texture2D<float4> AoInput : register(t2);     // the Occlusion pass, for the blur
+Texture2D<float4> HalfDepthMap : register(t3); // the Downsample pass: DepthMap's texel (2x, 2y) at each pixel
 SamplerState DepthSampler : register(s0) = sampler_state
 {
     Texture = (DepthMap); MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp;
 };
-SamplerState NormalSampler : register(s1) = sampler_state
-{
-    Texture = (NormalMap); MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp;
-};
 SamplerState AoInputSampler : register(s2) = sampler_state
 {
     Texture = (AoInput); MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp;
+};
+SamplerState HalfDepthSampler : register(s3) = sampler_state
+{
+    Texture = (HalfDepthMap); MinFilter = Point; MagFilter = Point; MipFilter = Point; AddressU = Clamp; AddressV = Clamp;
 };
 
 static const uint SliceCount = 2;
@@ -54,6 +57,11 @@ float3 ViewRay(float2 uv)
 float DepthAt(float2 uv)
 {
     return DepthMap.SampleLevel(DepthSampler, uv, 0).r;
+}
+
+float HalfDepthAt(float2 uv)
+{
+    return HalfDepthMap.SampleLevel(HalfDepthSampler, uv, 0).r;
 }
 
 // Ordered 4x4 Bayer value 0..15.
@@ -105,8 +113,8 @@ float Gtao(float2 pixel, float2 uv, float3 p, float3 v, float3 n, float depth)
             float offset = t * t * radiusPixels + 1.0;
             float2 uv0 = (floor(pixel + stepUv * offset) + 0.5) * AoSize.zw;
             float2 uv1 = (floor(pixel - stepUv * offset) + 0.5) * AoSize.zw;
-            float3 d0 = ViewRay(uv0) * DepthAt(uv0) - p;
-            float3 d1 = ViewRay(uv1) * DepthAt(uv1) - p;
+            float3 d0 = ViewRay(uv0) * HalfDepthAt(uv0) - p;
+            float3 d1 = ViewRay(uv1) * HalfDepthAt(uv1) - p;
             float l0 = max(length(d0), 1.0e-4);
             float l1 = max(length(d1), 1.0e-4);
             float c0 = dot(d0, v) / l0;
@@ -180,7 +188,7 @@ float4 PS_Occlusion(FullscreenOut i) : SV_Target0
 {
     float2 pixel = floor(i.Uv * AoSize.xy);
     float2 uv = (pixel + 0.5) * AoSize.zw;
-    float depth = DepthAt(uv);
+    float depth = HalfDepthAt(uv);
     if (depth > SkyDepthThreshold)
     {
         return float4(1.0, 1.0, depth, 1.0);
@@ -190,10 +198,16 @@ float4 PS_Occlusion(FullscreenOut i) : SV_Target0
     float3 v = SafeNormalize(-p);
     // The prepass already writes the normal of the visible side (Materials/Material.hlsli OrientNormal); flipping it again
     // by the view would reverse smooth normals near silhouettes.
-    float3 n = SafeNormalize(NormalMap.SampleLevel(NormalSampler, uv, 0).xyz * 2.0 - 1.0);
+    float3 n = SafeNormalize(NormalMap.Load(int3((uint2)pixel * 2, 0)).xyz * 2.0 - 1.0);
     float ao = AoRadius.w > 0.5 ? Gtao(pixel, uv, p, v, n, depth) : 1.0;
     float contact = ContactParams.z > 0.5 ? ContactShadow(pixel, p, n) : 1.0;
     return float4(ao, contact, depth, 1.0);
+}
+
+float4 PS_Downsample(FullscreenOut i) : SV_Target0
+{
+    uint2 pixel = (uint2)floor(i.Uv * AoSize.xy);
+    return DepthMap.Load(int3(pixel * 2, 0));
 }
 
 float4 PS_Blur(FullscreenOut i) : SV_Target0
@@ -224,4 +238,5 @@ float4 PS_Blur(FullscreenOut i) : SV_Target0
 }
 
 technique Occlusion { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Occlusion(); } }
+technique Downsample { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Downsample(); } }
 technique Blur { pass P0 { VertexShader = compile vs_6_0 VS_Fullscreen(); PixelShader = compile ps_6_0 PS_Blur(); } }

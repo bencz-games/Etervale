@@ -125,9 +125,10 @@ public sealed partial class GameScene
         // warp held for its field wait in the queue until it lands: none is lost, and the new field's entities, removals and
         // drops apply on its ground.
         var started = Stopwatch.GetTimestamp();
+        var budget = _frameBudget.Of(PresenceBudget);
         for (var processed = 0;
              _pendingFieldWarp is null
-             && (processed < MinPresencePerFrame || Stopwatch.GetElapsedTime(started) < PresenceBudget)
+             && (processed < MinPresencePerFrame || Stopwatch.GetElapsedTime(started) < budget)
              && _presenceQueue.Reader.TryRead(out var update);
              processed++)
         {

@@ -2,10 +2,19 @@
 
 Etervale is a C# and MonoGame reimplementation of Priston Tale. Gameplay authority runs on the game server.
 The server uses SQLite by default; PostgreSQL remains an option.
+The project started around 2009–2010 using XNA.
+It was later ported to MonoGame, and more recently
+development accelerated with the help of AI tools,
+with careful reviews and a focus on code quality
+and clean architecture.
 
-The client and server speak Etervale's own protocol over TLS on port 10009, and the server is authoritative.
-The desktop client connects to a separate server. Android Debug also includes a local server for Offline and LAN
-hosting; ordinary Android Release is remote-only. See the Android installation guide for the package differences.
+The client and server speak Etervale's own protocol
+over TLS on port 10009, and the server is authoritative.
+
+The desktop client connects to a separate server.
+Android Debug also includes a local server for Offline
+and LAN hosting; ordinary Android Release is remote-only.
+See the Android installation guide for the package differences.
 
 This README covers setup, build and run. Commands run from the repository root and use the Release configuration.
 How the code works is documented in [docs/](docs/README.md).
@@ -22,7 +31,7 @@ How the code works is documented in [docs/](docs/README.md).
 
 ## Requirements
 
-- .NET 10 SDK.
+- .NET 11 SDK. The .NET 11 projects compile their async methods to runtime async (`Directory.Build.targets`).
 - [Game data archive](https://drive.google.com/file/d/1b9z7PrSsWzTBY_O-uoIOw4bK-vwKq4p1/view?usp=sharing),
   **published 2026-11-07 at 02:45 (UTC-03:00)**.
 - For the client: a GPU and driver with Vulkan 1.1 or later. The client uses MonoGame's Native platform on Vulkan
@@ -32,6 +41,10 @@ How the code works is documented in [docs/](docs/README.md).
   and the ALSA, PulseAudio and PipeWire development headers. Windows and Linux do not need the Vulkan SDK.
   macOS requires Xcode and the Vulkan SDK (MoltenVK), with `VULKAN_SDK` set.
 - Docker with Compose only if you choose PostgreSQL for the online server.
+
+- Android builds require a compatible .NET Android workload.
+  Android compatibility with the .NET 11 migration
+  has not yet been validated.
 
 The archive is distributed separately; its exact correspondence to the baseline benchmark data has not been verified.
 The game assets and authored world data are excluded from Git. `assets/` contains models, textures, audio, HUD
@@ -110,8 +123,8 @@ powershell -ExecutionPolicy Bypass -File Android/tools/build-native.ps1 --sdk C:
 Add `--diagnostic` for a separate validation-enabled native library. See [docs/android.md](docs/android.md) for the
 build contract and output paths. These commands produce the native runtime and Java archive, not an APK.
 
-To package the shared client for Android, install the .NET Android workload (`dotnet workload install android`)
-and Android SDK build-tools 36.0.0, then run:
+To package the shared client for Android, select the .NET 11 SDK, install its Android workload (`dotnet workload install android`)
+and Android SDK platform 37 and build-tools 37.0.0 (keep platform 36 for the Java bridge), then run:
 
 ```bash
 bash Android/tools/build-apk.sh --sdk /path/to/sdk --ndk /path/to/ndk --jdk /path/to/jdk
@@ -230,7 +243,7 @@ specified by GPLv3. Private forks and modifications used only internally do not 
 modified server for remote players, without distributing the server program, does not by itself trigger GPLv3's
 source-sharing requirement.
 
-This license does not grant rights to separately supplied game assets, original reference source, or third-party
+This license does not grant rights to separately supplied game assets or third-party
 dependencies. Those remain subject to their own terms.
 
 ### Third-party models

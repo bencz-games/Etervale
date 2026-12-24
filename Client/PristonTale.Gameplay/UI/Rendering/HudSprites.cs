@@ -8,10 +8,13 @@ using PristonTale.Assets;
 namespace PristonTale.Gameplay.UI.Rendering;
 
 // Original interface images by asset-relative path. Files are read and decoded on the thread pool;
-// Update uploads finished images on the game thread within a fixed byte budget.
+// Update uploads finished images on the game thread within a fixed byte budget and creates at most
+// CreationsPerFrame textures a frame: a window's hundreds of small icons would fit the byte budget in one frame, and each
+// texture is an image the device allocates.
 public sealed class HudSprites : IDisposable
 {
     private const int UploadBudgetBytes = 512 * 1024;
+    private const int CreationsPerFrame = 16;
     private const int MaximumDimension = 2048;
 
     private sealed record Prepared(string Path, DecodedPristonImage Image, bool Missing);
@@ -141,8 +144,14 @@ public sealed class HudSprites : IDisposable
     private void UploadWithinBudget()
     {
         var budget = UploadBudgetBytes;
+        var creations = 0;
         while (budget > 0 && _uploads.TryPeek(out var upload))
         {
+            if (upload.Texture is null && creations == CreationsPerFrame)
+            {
+                break;
+            }
+
             if (!_known.Contains(upload.Path))
             {
                 upload.Texture?.Dispose();
@@ -153,7 +162,12 @@ public sealed class HudSprites : IDisposable
             try
             {
                 var image = upload.Image;
-                upload.Texture ??= new Texture2D(_device, image.Width, image.Height, false, SurfaceFormat.Color);
+                if (upload.Texture is null)
+                {
+                    upload.Texture = new Texture2D(_device, image.Width, image.Height, false, SurfaceFormat.Color);
+                    creations++;
+                }
+
                 var rows = Math.Clamp(budget / (image.Width * 4), 1, image.Height - upload.Row);
                 upload.Texture.SetData(0, new Rectangle(0, upload.Row, image.Width, rows), image.Pixels, upload.Row * image.Width, rows * image.Width);
                 upload.Row += rows;

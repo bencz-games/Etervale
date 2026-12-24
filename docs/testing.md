@@ -97,7 +97,7 @@ git diff --check
   argument count.
 - `--filter <text>` keeps only cases whose name contains the text (ordinal, case-insensitive).
 - Probes run through `dotnet run ... -- <flag> ...` or directly as
-  `dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll <flag> ...` (used below for GPU probes).
+  `dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll <flag> ...` (used below for GPU probes).
 - The [Android ADB suite](../tests/android/README.md) collects opt-in frame samples and device memory/thermal metrics
   from an installed game. The passive runner and explicit rotation scenario do not install or modify game data.
   The opt-in Debug cold-start benchmark uses a private one-shot request to exercise the real login and character selection
@@ -105,7 +105,6 @@ git diff --check
   run multiple devices concurrently; it is not a test of the native connection dialogs.
   The loading report distinguishes initial world cache counters (`world_cache`) from completed incremental field
   uploads (`stream_cache`). An absent streaming event is not evidence that the initial world missed the cooked cache.
-
 ### Registration and execution model
 
 - Every test class is `internal static class <Area>Tests` in namespace `PristonTale.Tests` with
@@ -188,7 +187,7 @@ when reading those assets is authorized. GPU probes:
 - Are MonoGame games on the Native platform (Vulkan): they need a Vulkan driver, a desktop session (a virtual X server
   without Vulkan presentation does not work) and the native runtime the build copies next to the runner (README.md,
   Build).
-- Read the client's compiled content from `<content>`, normally `Client/PristonTale/bin/Release/net10.0/Content`; build
+- Read the client's compiled content from `<content>`, normally `Client/PristonTale/bin/Release/net11.0/Content`; build
   the client first.
 - Honor `MG_HIDDEN_WINDOW=1` to hide the window. It lengthens presentation (about 1.7 ms per frame measured on a GTX
   1050 Ti), so keep the window visible for timing runs.
@@ -213,7 +212,8 @@ when reading those assets is authorized. GPU probes:
 | `--capture-login <assets> <content> <output-dir> <background.png>` | yes | Login screen edge cases (see below) |
 | `--capture-skills <assets> <content> <output-dir> [<hex,hex,...>]` | yes | Casts skills with the server timeline (see below) |
 | `--capture-sky <assets> <content> <output-dir>` | yes | One `sky-NN.png` per sky profile |
-| `--capture-weather <assets> <content> <output-dir>` | yes | Ricarten's start under each weather at 1920x1080 after two seconds: clear, overcast, light, heavy and storm rain, a lightning flash, rain at dusk and at night, close under the eaves, the clouds' shadows and a morning mist, a storm in the morning mist (`storm-dawn-mist`: the deck and the mist grey, not orange), also over the harbour toward the sunrise (`mist-harbour`: the water and the far quays must fade into the haze, without blue patches or bright silhouettes); the realistic sky toward the horizon at noon, at sunrise with and without the mist, in a broken afternoon, at sunset and dusk, under a full and a new moon, overcast, in a storm and its lightning, in a storm at night and at dawn, with a rainbow and the aurora, and the classic dome, also in the rain at noon, in the afternoon, at dusk and at night (`sky-classic-rain*`: the clouds must go on past the rain dome's rim, without a band of the hour's colour above it); `sky-drift`, eight frames of clouds in a strong wind with each frame's change from the last (`sky-drift-N-change.png`, and the count of pixels changed by more than 6 levels), where a wavering or flickering sky shows over the clouds' bodies (`WeatherCaptureProbe`) |
+| `--capture-motion <assets> <content> <output-dir>` | yes | How sharp the temporal anti-aliasing keeps Ricarten at noon while the camera follows a focus moving forward at 0, 70 (walk), 140 (run) and 280 units/s for two seconds of 60 Hz frames, each from a fresh history and ending at the same pose: `still.png`, `walk.png`, `run.png`, `fast.png`, and each frame's high-frequency energy below the horizon and its share of the still frame's (`MotionCaptureProbe`) |
+| `--capture-weather <assets> <content> <output-dir> [render-scale]` | yes | Ricarten's start under each weather at 1920x1080 after two seconds, the scene at `render-scale` percent of it (`ClientSettings.RenderScale`, 100 by default): clear, overcast, light, heavy and storm rain, a lightning flash, rain at dusk and at night, close under the eaves, the clouds' shadows and a morning mist, a storm in the morning mist (`storm-dawn-mist`: the deck and the mist grey, not orange), also over the harbour toward the sunrise (`mist-harbour`: the water and the far quays must fade into the haze, without blue patches or bright silhouettes); the realistic sky toward the horizon at noon, at sunrise with and without the mist, in a broken afternoon, at sunset and dusk, under a full and a new moon, overcast, in a storm and its lightning, in a storm at night and at dawn, with a rainbow and the aurora, and the classic dome, also in the rain at noon, in the afternoon, at dusk and at night (`sky-classic-rain*`: the clouds must go on past the rain dome's rim, without a band of the hour's colour above it); `sky-drift`, eight frames of clouds in a strong wind with each frame's change from the last (`sky-drift-N-change.png`, and the count of pixels changed by more than 6 levels), where a wavering or flickering sky shows over the clouds' bodies (`WeatherCaptureProbe`) |
 | `--capture-npcs <assets> <content> <output.png>` | yes | NPC presentation capture |
 | `--capture-gltf <assets> <content> <output-dir> <model,model,...>` | yes | glTF models (a file, or model info relative to the assets root: its Stand) as actors beside a legacy NPC; `layers` is four built spheres (plain, clearcoat, sheen, diffuse transmission) |
 | `--capture-job-heads <assets> <content> <output.png>` | yes | Job-head presentation capture |
@@ -244,26 +244,32 @@ when reading those assets is authorized. GPU probes:
 - Defaults without `[options]`: 60 s, 5 runs, hour 12, no orbit. `distance`, `pitch`, `focusX`, `focusZ` and `yaw` are
   floats; yaw is in radians (0 looks toward +Z, pi/2 toward -X).
 - The settings file must be a complete, valid client settings document with `maxFps` 0 and a windowed mode.
-- The JSON report holds frame, update, draw and present times; CPU time per render section (`CpuSectionsMs`); GPU time
+- The JSON report holds frame, update, draw and present times, and the present's wait for the frame in flight
+  (`FrameWaitMs`: the GPU, or the display under vertical sync on NVIDIA), its image acquisition (`AcquireMs`) and
+  `vkQueuePresentKHR` (`QueuePresentMs`, all from `GraphicsDevice.PresentTimings`); CPU time per render section (`CpuSectionsMs`); GPU time
   per pass from Vulkan timestamps (`GpuSectionsMs`, through the fork's `GpuTimestampPool`; `GpuTimestamps` is false when
   the device lacks them, and a frame that begins inside a render pass stays untimed); and the cost of each incremental
-  stage-upload step (`StreamingUploadSteps`). `EffectiveMultiSampleCount` is the HDR scene target's sample count.
+  stage-upload step (`StreamingUploadSteps`). `EffectiveMultiSampleCount` is the HDR scene target's sample count. Each
+  run also holds `GpuTotalMs` (`Frame` plus `Compose`, the frame's GPU work but the HUD's, timed as `Hud`) and `Gc`
+  (collections of each generation and their total pause during the run). The renderer shows the field's physical sky and clouds, as a
+  field does in game (`FieldSky`).
 - Section means count only frames in which the section ran. Inside `Frame`: `SunShadow` (cascades refreshed that
   frame), `LampShadows`, `Prepass`, `AmbientOcclusion` (GTAO, contact shadows, blur), `LightCulling`, `Environment`
-  (sky cube faces, prefiltering, irradiance; four times a second), `Reflections`, `Volumetric`. Outside `Frame` (post
-  chain): `Temporal`, `Exposure`, `Bloom`, `DisplayTransform` (exposure, display transform, grade), `PostAntiAliasing`
-  (FXAA or SMAA). `SkyCapture` is the atmospheric fog's sky copy; `SkyCaptureRefreshes` counts its redraws.
+  (sky cube faces, prefiltering, irradiance; four times a second), `Reflections`, `Volumetric`, `SkyUpdate` (the physical
+  sky's tables, cloud march and cloud shadow). Outside `Frame`, `Compose` (the post chain) holds `Temporal`, `Exposure`,
+  `Bloom`, `DisplayTransform` (exposure, display transform, grade) and `PostAntiAliasing` (FXAA or SMAA). `SkyCapture`
+  is the atmospheric fog's sky copy; `SkyCaptureRefreshes` counts its redraws.
 
 ```bash
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --verify-shaders Client/PristonTale/bin/Release/net10.0/Content
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --benchmark-render assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/ricarten.json village-2 settings.json 15 2 12 true
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --check-look charselect assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/look
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --capture-hud assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/hud
-dotnet tests/PristonTale.Tests/bin/Release/net10.0/PristonTale.Tests.dll --capture-skills assets \
-  Client/PristonTale/bin/Release/net10.0/Content /tmp/skills
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --verify-shaders Client/PristonTale/bin/Release/net11.0/Content
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --benchmark-render assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/ricarten.json village-2 settings.json 15 2 12 true
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --check-look charselect assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/look
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --capture-hud assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/hud
+dotnet tests/PristonTale.Tests/bin/Release/net11.0/PristonTale.Tests.dll --capture-skills assets \
+  Client/PristonTale/bin/Release/net11.0/Content /tmp/skills
 dotnet run --project tests/PristonTale.Tests -c Release --no-build -- --inspect-ricarten-ground assets
 ```
 

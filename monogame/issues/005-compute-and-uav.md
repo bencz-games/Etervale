@@ -36,7 +36,7 @@ sampled textures only:
   - the render pass is ended (the next draw begins a new one, which keeps the targets: change 2);
   - **barrier before**: every earlier attachment, transfer and shader write of the frame is made visible to the compute
     shader and to the indirect-argument read; the storage images move to `GENERAL`;
-  - the constants go into the frame's uniform ring as for a draw (with the early submission of change 9);
+  - the constants go into the frame's uniform ring as for a draw (another ring when it is full, issue 026);
   - **barrier after**: the shader's writes are made visible to every later stage (vertex input, indirect arguments,
     vertex/fragment/compute shaders, transfers, attachments); the images return to `SHADER_READ_ONLY_OPTIMAL`, the layout
     sampled descriptors expect.

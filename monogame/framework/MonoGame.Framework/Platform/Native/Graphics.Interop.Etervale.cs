@@ -17,9 +17,10 @@ internal static unsafe partial class MGG
 
     /// <summary>
     /// The interface version of monogame/runtime this framework is written for (MGVK_ETERVALE_RUNTIME_VERSION in
-    /// MGG_Vulkan.cpp). Both change together, with every change of an exported function.
+    /// MGG_Vulkan.cpp). Both change together, with every change of an exported function or of a behaviour the framework
+    /// relies on.
     /// </summary>
-    internal const int EtervaleRuntimeVersion = 13;
+    internal const int EtervaleRuntimeVersion = 14;
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_Etervale_RuntimeVersion", ExactSpelling = true)]
     private static extern int Etervale_RuntimeVersion();
@@ -135,6 +136,38 @@ internal static unsafe partial class MGG
 
     #endregion
 
+    #region Indirect draws (issue 031)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetFeatures", ExactSpelling = true)]
+    public static extern int GraphicsDevice_GetFeatures(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetMaxDrawIndirectCount", ExactSpelling = true)]
+    public static extern int GraphicsDevice_GetMaxDrawIndirectCount(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DrawIndexedIndirect", ExactSpelling = true)]
+    public static extern void GraphicsDevice_DrawIndexedIndirect(MGG_GraphicsDevice* device, PrimitiveType primitiveType, MGG_Buffer* arguments, int byteOffset, int drawCount);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_DrawIndexedIndirectCount", ExactSpelling = true)]
+    public static extern void GraphicsDevice_DrawIndexedIndirectCount(MGG_GraphicsDevice* device, PrimitiveType primitiveType, MGG_Buffer* arguments, int byteOffset, MGG_Buffer* count, int countOffset, int maxDrawCount);
+
+    #endregion
+
+    #region Texture table (issue 032)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Capacity", ExactSpelling = true)]
+    public static extern int TextureTable_Capacity(MGG_GraphicsDevice* device);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Add", ExactSpelling = true)]
+    public static extern int TextureTable_Add(MGG_GraphicsDevice* device, MGG_Texture* texture);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_Remove", ExactSpelling = true)]
+    public static extern void TextureTable_Remove(MGG_GraphicsDevice* device, MGG_Texture* texture);
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_TextureTable_SetSampler", ExactSpelling = true)]
+    public static extern void TextureTable_SetSampler(MGG_GraphicsDevice* device, int slot, MGG_SamplerState* state);
+
+    #endregion
+
     #region Storage buffers (issue 006)
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_SetShaderBuffer", ExactSpelling = true)]
@@ -152,6 +185,20 @@ internal static unsafe partial class MGG
 
     [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetPipelineStatistics", ExactSpelling = true)]
     public static extern int GraphicsDevice_GetPipelineStatistics(MGG_GraphicsDevice* device, int compute, byte* buffer, int capacity);
+
+    #endregion
+
+    #region Present timings (issue 029)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_GetPresentTimings", ExactSpelling = true)]
+    public static extern void GraphicsDevice_GetPresentTimings(MGG_GraphicsDevice* device, float* timings);
+
+    #endregion
+
+    #region Rectangle clear (issue 028)
+
+    [DllImport(MGP.MonoGameNativeDLL, EntryPoint = "MGG_GraphicsDevice_ClearRectangle", ExactSpelling = true)]
+    public static extern void GraphicsDevice_ClearRectangle(MGG_GraphicsDevice* device, ClearOptions options, ref Microsoft.Xna.Framework.Vector4 color, float depth, int stencil, int x, int y, int width, int height);
 
     #endregion
 }

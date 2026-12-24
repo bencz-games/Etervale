@@ -7,9 +7,10 @@
 //  - Accumulate (quarter resolution): the march blended into its reprojected history (HistoryWeight per frame), the
 //    history clamped to the march's 3x3 neighbourhood and dropped where its depth disagrees (disocclusion), so the
 //    jitter of successive frames integrates to a smooth estimate with or without the temporal anti-aliasing;
-//  - Composite: the accumulated in-scatter upsampled by a joint bilateral filter (4x4 texels, Gaussian in distance,
-//    steep in depth: at an edge the texels of the pixel's own surface win) and the fog's transmittance in front of the
-//    pixel; the blend multiplies the scene by the transmittance and adds the in-scatter. The sky dome already holds the
+//  - Composite: the accumulated in-scatter upsampled by a joint bilateral filter (the 2x2 texels around the pixel,
+//    bilinear in distance, steep in depth: at an edge the texels of the pixel's own surface win) and the fog's
+//    transmittance in front of the pixel. A wider spatial filter would only smooth the in-scatter's curvature near the
+//    horizon (the accumulation already leaves no grain); the blend multiplies the scene by the transmittance and adds the in-scatter. The sky dome already holds the
 //    air's own haze (SkyHaze.x of the medium): in front of it that share only darkens it where shadowed (the shafts),
 //    and a mist the air lacks (the rest of the medium) veils and dims it like any surface, so a misty sky and what has
 //    no depth before it (water) take the haze the surfaces do.
@@ -24,17 +25,16 @@ cbuffer VolumetricConstants : register(b0)
     float4 VolumeSize;          // xy quarter-resolution size (px), zw full-resolution size (px)
     float4 VolumeProjection;    // x tan(half fov x), y tan(half fov y), z march distance (world), w frame noise offset
     float3 CameraRight;
-    float FogDensity;           // extinction per world unit at the reference height
+    float FogDensity;           // extinction per world unit at the camera's height
     float3 CameraUp;
     float FogFalloff;           // 1 / scale height (per world unit)
     float3 CameraForward;
-    float FogReferenceHeight;   // world height where the density is FogDensity
-    float3 CameraPosition;
     float PhaseG;               // Henyey-Greenstein anisotropy
-    float3 SunDirection;        // toward the sun
+    float3 CameraPosition;
     float CascadeCount;
-    float3 SunRadiance;         // pre-exposed radiance of a white Lambertian surface facing the sun
+    float3 SunDirection;        // toward the sun
     float HistoryWeight;        // share of this frame's march in the accumulation; 1 = no history
+    float3 SunRadiance;         // pre-exposed radiance of a white Lambertian surface facing the sun
     float4x4 CascadeViewProjection[MAX_CASCADES];
     float4 CascadeAtlas[MAX_CASCADES];
     float4 CascadeSplits;
@@ -71,13 +71,13 @@ float3 ViewRay(float2 uv)
 }
 
 // Optical depth from the camera to distance t along a unit direction through a density
-// FogDensity * exp(-(height - FogReferenceHeight) * FogFalloff): the integral of the exponential along the ray.
+// FogDensity * exp(-(height - camera height) * FogFalloff): the integral of the exponential along the ray.
 float OpticalDepth(float3 direction, float t)
 {
     float k = direction.y * FogFalloff;
     float x = t * k;
     float along = abs(x) < 1.0e-3 ? t * (1.0 - 0.5 * x) : (1.0 - exp(-x)) / k;
-    return FogDensity * exp(min(-(CameraPosition.y - FogReferenceHeight) * FogFalloff, 30.0)) * along;
+    return FogDensity * along;
 }
 
 // The distance a view ray marches: to the surface (view depth to distance along the ray), at most the march distance.
@@ -197,26 +197,32 @@ float4 PS_Accumulate(FullscreenOut i) : SV_Target0
     return float4(lerp(clamp(history.rgb, lo, hi), current.rgb, HistoryWeight), current.w);
 }
 
+// Weight of a texel at relativeDepth (its view depth's difference from the reference over the reference): steep enough
+// that across a silhouette the texels of the reference's own surface win.
+float DepthWeight(float relativeDepth)
+{
+    return 1.0 / (1.0e-4 + relativeDepth * relativeDepth);
+}
+
 float4 PS_Composite(FullscreenOut i) : SV_Target0
 {
     float depth = DepthMap.SampleLevel(DepthSampler, i.Uv, 0).r;
     float2 lowPixel = i.Uv * VolumeSize.xy - 0.5;
-    float2 base = floor(lowPixel) - 1.0;
+    float2 base = floor(lowPixel);
+    float2 f = lowPixel - base;
+    float pixelDepth = min(depth, SkyDepthThreshold);
+    float inverseDepth = 1.0 / max(pixelDepth, 1.0);
     float3 sum = 0.0;
     float weights = 0.0;
     [unroll]
-    for (int y = 0; y < 4; y++)
+    for (int y = 0; y < 2; y++)
     {
         [unroll]
-        for (int x = 0; x < 4; x++)
+        for (int x = 0; x < 2; x++)
         {
-            float2 p = base + float2(x, y);
-            float2 offset = p - lowPixel;
-            float4 s = Inscatter.SampleLevel(InscatterSampler, (p + 0.5) / VolumeSize.xy, 0);
-            float spatial = exp(-0.5 * dot(offset, offset)) + 1.0e-3;
-            // Depth weight steep enough to pick the nearest-depth texels at an edge (no fog bled onto a silhouette).
-            float relative = abs(min(s.w, SkyDepthThreshold) - min(depth, SkyDepthThreshold)) / max(min(depth, SkyDepthThreshold), 1.0);
-            float w = spatial / (1.0e-4 + relative * relative);
+            float4 s = Inscatter.SampleLevel(InscatterSampler, (base + float2(x, y) + 0.5) / VolumeSize.xy, 0);
+            float bilinear = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y) + 1.0e-3;
+            float w = bilinear * DepthWeight(abs(min(s.w, SkyDepthThreshold) - pixelDepth) * inverseDepth);
             sum += s.rgb * w;
             weights += w;
         }

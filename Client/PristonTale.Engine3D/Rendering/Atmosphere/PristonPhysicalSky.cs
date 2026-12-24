@@ -34,11 +34,13 @@ public readonly record struct PristonSkyInputs(
     float Haze = 0f);
 
 // The physical sky (Shaders/Passes/Atmosphere.fx): the transmittance and multiple-scattering tables built once, then
-// each frame (Update, before the scene's targets are bound) the sky view, the clouds' hemisphere and their shadow on
-// the ground; Draw paints the sky into the bound sky target, for any view (the scene, the fog's capture, the
-// environment's faces). The clouds' hemisphere (azimuth by elevation, most texels near the horizon) marches one texel
-// of each 2x2 block in turn each frame and blends it into a history that moves with the clouds (CloudHistory), so
-// moving and changing clouds leave neither blocks of older texels nor a trailing edge.
+// in Update (before the scene's targets are bound) the sky view whenever the sun or the moon moves, and on each march
+// (at most CloudMarchRate a second) the clouds' hemisphere and their shadow on the ground. Draw paints the sky
+// display-referred into the bound target (the fog's capture, the environment's faces); DrawScene paints it into the
+// HDR scene's colour and motion. The clouds' hemisphere (azimuth by elevation, most
+// texels near the horizon) marches one texel of each 2x2 block in turn each march and blends it into a history that
+// moves with the clouds (CloudHistory), so moving and changing clouds leave neither blocks of older texels nor a
+// trailing edge.
 public sealed class PristonPhysicalSky : IDisposable
 {
     public const string AssetName = "Effects/Atmosphere";
@@ -55,14 +57,34 @@ public sealed class PristonPhysicalSky : IDisposable
     // The sine of the sun's elevation above which the clouds cast shadows (Atmosphere.fx CloudShadow marches toward
     // it).
     public const float SunCastsCloudShadows = 0.05f;
-    // A texel marches once every four frames (one of each 2x2 block in turn) and keeps this share of its history: the
-    // march's jitter averages over about forty frames, so the edges stay still. The history is moved with the clouds
-    // each frame (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
-    private const float CloudHistory = 0.9f;
-    // The cloud offset wraps at this tile (km, the coverage pattern's); a motion beyond LargestCloudMotion in a frame
+    // A texel marches once every four marches (one of each 2x2 block in turn) and keeps this share of its history, so
+    // the step jitter of its marches averages over about 130 of them and leaves no grain: the texels updating in turn
+    // would otherwise blink as a lattice of dots over the clouds. The history is moved with the clouds each march
+    // (CloudMotion), so a long one leaves no trailing edge; their sharpness comes from the Catmull-Rom read.
+    private const float CloudHistory = 0.97f;
+    // The marches after which every texel holds 1 / (1 - CloudHistory) of its own, the end of the plain average.
+    private const int CloudAverageMarches = 4 * 33;
+    // A march after the sky was not drawn for this long (underground), a turn of the sun or the moon past this angle
+    // (radians; the clock turns the sun about 0.005 degrees a march, so only a set hour does), a change of coverage past
+    // this share or of the exposure past this factor starts the clouds over as a new sky: their history holds another
+    // light, which even a plain average would carry for seconds. Between marches the history takes the exposure's ratio.
+    private const uint CloudRestartGapMilliseconds = 1000;
+    private const float CloudRestartTurn = 0.02f;
+    private const float CloudRestartCoverage = 0.05f;
+    private const float CloudRestartExposure = 2f;
+    // The cloud offset wraps at this tile (km, the coverage pattern's); a motion beyond LargestCloudMotion between marches
     // is a jump.
     public const float CloudOffsetTile = 60f;
     private const float LargestCloudMotion = 2f;
+    // The clouds march (and their shadow redraws) at most this often a second: a faster frame keeps the last march, and
+    // the wind's motion waits for the next one, so frame rates above 60 cost no more cloud work a second than 60 does.
+    private const int CloudMarchRate = 60;
+    // The sky view is rebuilt whenever the sun or the moon moves or the moon's light against the sun's changes (beyond
+    // a float's rounding of that share), so a moving sky changes as smoothly as when it was rebuilt each frame; the
+    // exposure only scales it (SkyViewLight: both lights carry the same pre-exposure, so the scaled table is the rebuilt
+    // one), and a rebuild past this factor keeps its values in the half floats' range of a fresh build.
+    private const float SkyViewShareRounding = 1e-5f;
+    private const float SkyViewExposureRange = 2f;
 
     private readonly GraphicsDevice _device;
     private readonly PristonFullscreenTriangle _triangle;
@@ -72,6 +94,7 @@ public sealed class PristonPhysicalSky : IDisposable
     private readonly RenderTarget2D _skyView;
     private readonly RenderTarget2D _cloudShadow;
     private readonly Texture3D _noise;
+    private readonly Texture2D _coverage;
     private RenderTarget2D _clouds;
     private RenderTarget2D _cloudsHistory;
     private RenderTarget2D _cloudsUpdate;
@@ -79,7 +102,22 @@ public sealed class PristonPhysicalSky : IDisposable
     private Vector2 _lastCloudOffset;
     private float _overcast;
     private bool _cloudsValid;
-    private int _frame;
+    private int _marches;
+    // Marches since the clouds started over: a texel holds 1 + this / 4 of them, and each march takes the share of a
+    // plain average (1 / (n + 1) after n) until it falls to 1 - CloudHistory, so a new sky's single march per texel
+    // fades as fast as an average allows (about fifteen marches a texel after one second) instead of lingering.
+    private int _marchesSinceNewSky;
+    private uint? _lastUpdateMilliseconds;
+    private Vector3 _marchSun;
+    private Vector3 _marchMoon;
+    private float _marchSunLight;
+    private float _marchCoverage;
+    private readonly FixedRateRefreshScheduler _march = new();
+    private bool _skyViewBuilt;
+    private Vector3 _skyViewSun;
+    private Vector3 _skyViewMoon;
+    private float _skyViewSunLight;
+    private float _skyViewMoonShare;
 
     internal PristonPhysicalSky(GraphicsDevice device, ContentManager content, PristonFullscreenTriangle triangle, IClientLog log)
     {
@@ -92,7 +130,10 @@ public sealed class PristonPhysicalSky : IDisposable
         _cloudShadow = new RenderTarget2D(device, CloudShadowSize, CloudShadowSize, false, SurfaceFormat.Color, DepthFormat.None, 0,
             RenderTargetUsage.PreserveContents);
         _noise = new Texture3D(device, PristonCloudNoise.Size, PristonCloudNoise.Size, PristonCloudNoise.Size, false, SurfaceFormat.HalfVector4);
-        _noise.SetData(PristonCloudNoise.Generate());
+        var (noise, coverage) = PristonCloudNoise.Shared;
+        _noise.SetData(noise);
+        _coverage = new Texture2D(device, PristonCloudNoise.Size, PristonCloudNoise.Size, false, SurfaceFormat.HalfSingle);
+        _coverage.SetData(coverage);
     }
 
     // The clouds' transmittance toward the sun over CloudShadowExtent km around the camera, and how surfaces read it
@@ -103,9 +144,9 @@ public sealed class PristonPhysicalSky : IDisposable
     public bool CloudsDrawn { get; private set; }
 
     // Builds the frame's tables and clouds; binds its own targets, so the caller binds its own again after it.
-    public void Update(in PristonSkyInputs inputs, Vector3 camera, float shadowStrength)
+    // milliseconds: the render clock (PristonRenderClock), whose uint keeps a millisecond's resolution as it wraps.
+    public void Update(in PristonSkyInputs inputs, Vector3 camera, float shadowStrength, uint milliseconds)
     {
-        _frame++;
         Constants(inputs);
         _device.BlendState = BlendState.Opaque;
         _device.DepthStencilState = DepthStencilState.None;
@@ -120,9 +161,29 @@ public sealed class PristonPhysicalSky : IDisposable
 
         Set("TransmittanceLut", _transmittance);
         Set("MultipleLut", _multiple);
-        Pass(_skyView, "SkyView");
+        var moonShare = inputs.MoonLight / inputs.SunLight;
+        var exposure = inputs.SunLight / _skyViewSunLight;
+        if (!_skyViewBuilt
+            || inputs.TowardSun != _skyViewSun
+            || inputs.TowardMoon != _skyViewMoon
+            || MathF.Abs(moonShare - _skyViewMoonShare) > SkyViewShareRounding * _skyViewMoonShare
+            || (moonShare == 0f) != (_skyViewMoonShare == 0f)
+            || exposure > SkyViewExposureRange
+            || exposure < 1f / SkyViewExposureRange)
+        {
+            Pass(_skyView, "SkyView");
+            _skyViewBuilt = true;
+            _skyViewSun = inputs.TowardSun;
+            _skyViewMoon = inputs.TowardMoon;
+            _skyViewSunLight = inputs.SunLight;
+            _skyViewMoonShare = moonShare;
+            exposure = 1f;
+        }
+
+        Set("SkyViewLight", new Vector4(exposure, 0f, 0f, 0f));
         Set("SkyViewLut", _skyView);
         Set("CloudNoise", _noise);
+        Set("CoverageMap", _coverage);
 
         // The hemisphere's texels around the horizon (four times as many up to the zenith's share of the height).
         var size = inputs.Quality switch
@@ -133,9 +194,12 @@ public sealed class PristonPhysicalSky : IDisposable
             _ => 0
         };
         CloudsDrawn = size > 0 && inputs.Coverage > 0f;
-        CloudShadowParams = Vector4.Zero;
+        var marchDue = _march.ShouldRefresh(milliseconds, CloudMarchRate, CloudsDrawn);
+        var resumed = _lastUpdateMilliseconds is { } previous && unchecked(milliseconds - previous) > CloudRestartGapMilliseconds;
+        _lastUpdateMilliseconds = milliseconds;
         if (!CloudsDrawn)
         {
+            CloudShadowParams = Vector4.Zero;
             _cloudsValid = false;
             return;
         }
@@ -151,7 +215,13 @@ public sealed class PristonPhysicalSky : IDisposable
             _cloudsValid = false;
         }
 
-        // The field's motion since the last frame (the offset wraps at the coverage tile); a jump (a warp, a new field)
+        if (_cloudsValid && !marchDue)
+        {
+            return;
+        }
+
+        _marches++;
+        // The field's motion since the last march (the offset wraps at the coverage tile); a jump (a warp, a new field)
         // starts the clouds over.
         var motion = inputs.CloudOffset - _lastCloudOffset;
         motion = new Vector2(Unwrap(motion.X), Unwrap(motion.Y));
@@ -162,14 +232,33 @@ public sealed class PristonPhysicalSky : IDisposable
             motion = Vector2.Zero;
         }
 
-        Set("CloudMotion", new Vector4(motion, 0f, 0f));
-        // A new sky marches all four texels of each block at once; afterwards one a frame, in turn.
+        // The history holds pre-exposed light: it takes this march's exposure (both lights carry the same pre-exposure).
+        var exposureRatio = _marchSunLight > 0f ? inputs.SunLight / _marchSunLight : 1f;
+        if (resumed
+            || Vector3.Distance(inputs.TowardSun, _marchSun) > CloudRestartTurn
+            || Vector3.Distance(inputs.TowardMoon, _marchMoon) > CloudRestartTurn
+            || MathF.Abs(inputs.Coverage - _marchCoverage) > CloudRestartCoverage
+            || exposureRatio > CloudRestartExposure
+            || exposureRatio < 1f / CloudRestartExposure)
+        {
+            _cloudsValid = false;
+        }
+
+        var marchExposure = _cloudsValid ? exposureRatio : 1f;
+        _marchSun = inputs.TowardSun;
+        _marchMoon = inputs.TowardMoon;
+        _marchSunLight = inputs.SunLight;
+        _marchCoverage = inputs.Coverage;
+        Set("CloudMotion", new Vector4(motion, marchExposure, 0f));
+        var held = 1 + _marchesSinceNewSky / 4;
+        var weight = _cloudsValid ? MathF.Max(1f / (held + 1), 1f - CloudHistory) : 1f;
+        // A new sky marches all four texels of each block at once; afterwards one a march, in turn.
         var phases = _cloudsValid ? 1 : 4;
         for (var phase = 0; phase < phases; phase++)
         {
-            var turn = _cloudsValid ? _frame % 4 : phase;
+            var turn = _cloudsValid ? _marches % 4 : phase;
             (_clouds, _cloudsHistory) = (_cloudsHistory, _clouds);
-            Set("Clouds", new Vector4(inputs.Coverage, inputs.Density, _cloudsValid ? 1f - CloudHistory : 1f, _frame % 4096));
+            Set("Clouds", new Vector4(inputs.Coverage, inputs.Density, weight, _marches % 4096));
             Set("CloudMapSize", new Vector4(_clouds.Width, _clouds.Height, turn & 1, turn >> 1));
             Pass(_cloudsUpdate, "Clouds");
             Set("CloudUpdate", _cloudsUpdate);
@@ -177,24 +266,47 @@ public sealed class PristonPhysicalSky : IDisposable
             Pass(_clouds, "CloudMerge");
         }
 
+        _marchesSinceNewSky = _cloudsValid ? Math.Min(_marchesSinceNewSky + 1, CloudAverageMarches) : 0;
         _cloudsValid = true;
 
-        Pass(_cloudShadow, "CloudShadow");
+        // Surfaces read the shadow only at a strength above 0 (Surface.fx CloudShadowAt), set by the march that drew it.
+        var strength = MathHelper.Clamp(shadowStrength, 0f, 1f);
+        if (strength > 0f)
+        {
+            Pass(_cloudShadow, "CloudShadow");
+        }
+
         var extent = CloudShadowExtent * WorldUnitsPerKilometre;
-        CloudShadowParams = new Vector4(1f / extent, camera.X, camera.Z, MathHelper.Clamp(shadowStrength, 0f, 1f));
+        CloudShadowParams = new Vector4(1f / extent, camera.X, camera.Z, strength);
     }
 
     // Paints the sky of a view (its translation ignored) into the bound target's viewport.
     public void Draw(Matrix view, Matrix projection)
+    {
+        Prepare(view, projection);
+        _effect.CurrentTechnique = _effect.Techniques["Sky"];
+        _device.BlendState = BlendState.Opaque;
+        _triangle.Draw(_effect, DepthStencilState.None);
+    }
+
+    // The sky in the bound HDR scene targets (colour and, when bound, motion), at the scene's level: sceneScale takes the
+    // shown level to it (Atmosphere.fx SceneSky). depth: PristonDepth.Read draws only where no surface wrote a depth.
+    public void DrawScene(Matrix view, Matrix projection, float sceneScale, DepthStencilState depth)
+    {
+        Prepare(view, projection);
+        Set("SceneSky", new Vector4(sceneScale, 0f, 0f, 0f));
+        _effect.CurrentTechnique = _effect.Techniques["SkyScene"];
+        _device.BlendState = BlendState.Opaque;
+        _triangle.Draw(_effect, depth);
+    }
+
+    private void Prepare(Matrix view, Matrix projection)
     {
         view.Translation = Vector3.Zero;
         Set("InverseViewProjection", Matrix.Invert(view * projection));
         Set("CloudMap", CloudsDrawn ? _clouds : null);
         Set("CloudMapSize", CloudsDrawn ? new Vector4(_clouds.Width, _clouds.Height, 0f, 0f) : Vector4.One);
         Set("CloudShadowArea", new Vector4(CloudShadowExtent, _overcast, 0f, CloudsDrawn ? 1f : 0f));
-        _effect.CurrentTechnique = _effect.Techniques["Sky"];
-        _device.BlendState = BlendState.Opaque;
-        _triangle.Draw(_effect, DepthStencilState.None);
     }
 
     private void Constants(in PristonSkyInputs inputs)
@@ -239,6 +351,7 @@ public sealed class PristonPhysicalSky : IDisposable
         _skyView.Dispose();
         _cloudShadow.Dispose();
         _noise.Dispose();
+        _coverage.Dispose();
         _clouds?.Dispose();
         _cloudsHistory?.Dispose();
         _cloudsUpdate?.Dispose();

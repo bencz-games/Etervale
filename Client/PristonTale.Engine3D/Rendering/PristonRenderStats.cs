@@ -20,4 +20,5 @@ public readonly record struct PristonRenderStats(
     PristonMeshDiagnostics VisibleStaticMeshDiagnostics,
     bool SunShadowUpdated,
     int LampShadowMapsUpdated,
-    int ShadowDrawCalls);
+    int ShadowDrawCalls,
+    int LatePalettePlacements);

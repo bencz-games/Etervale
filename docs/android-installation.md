@@ -40,8 +40,8 @@ SHA-256 recorded for the tested world diagnostic is:
 ```
 
 To build from source instead, clone the source and restore game data as in [Installation and recovery](installation.md).
-Install the .NET 10 SDK and Android workload (`dotnet workload install android`), Android SDK platform 36,
-build-tools 36.0.0, NDK 27.2.12479018, JDK 21, CMake, Git and Python 3.10 or later. Run the native and APK commands
+Install the .NET 11 SDK and its Android workload (`dotnet workload install android`), Android SDK platforms 36 (Java
+bridge) and 37 (managed build), build-tools 37.0.0, NDK 27.2.12479018, JDK 21, CMake, Git and Python 3.10 or later. Run the native and APK commands
 in [the root README](../README.md#android-native-runtime-and-java-bridge) with the actual SDK, NDK and JDK paths.
 For the ordinary Debug build, the verified output is `Android/build/apk/com.etervale.game-Debug.apk`.
 The build tools do not install the package or copy raw assets. Rebuild the native runtime after native changes;

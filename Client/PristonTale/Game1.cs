@@ -16,6 +16,7 @@ using PristonTale.Gameplay.UI.Input;
 using PristonTale.Gameplay.UI.Widgets;
 using PristonTale.Assets;
 using PristonTale.Protocol.Transport;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale;
 
@@ -78,7 +79,8 @@ public class Game1 : Game
             _platformInput is null ? null : new MobileSkillShortcutStore(_mobileSkillsPath, ConsoleClientLog.Instance));
         _client.LoadContent();
         Window.TextInput += (_, args) => _client.TypeCharacter(args.Character);
-        ConsoleClientLog.Instance.Info($"[Presentation] GPU={GraphicsDevice.Adapter.DeviceName}; variable timestep; VSync={_presentation.VerticalSync}; maxFps={_presentation.Requested.MaxFps} (0=unlimited).");
+        ConsoleClientLog.Instance.Info($"[Presentation] GPU={GraphicsDevice.Adapter.DeviceName}; CPU vectors {PristonSimd.Width}; "
+            + $"variable timestep; VSync={_presentation.VerticalSync}; maxFps={_presentation.Requested.MaxFps} (0=unlimited).");
     }
 
     // The assets beside the game or in an ancestor folder (AssetFiles.FindAssetsRoot); the game's own folder otherwise, so
@@ -159,8 +161,11 @@ public class Game1 : Game
         _timing.RecordUpdate(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated);
     }
 
-    // The frame timing and the screen's status for the diagnostics F9 shows (the original's debug display); the window
-    // title stays the game's name. Sampled only while shown.
+    // The collections at the last diagnostics sample.
+    private GcActivity _gcSampled = GcActivity.Now();
+
+    // The frame timing, the collections since the last sample and the screen's status for the diagnostics F9 shows (the
+    // original's debug display); the window title stays the game's name. Sampled only while shown.
     private void UpdateDiagnostics()
     {
         var settings = _presentation.Requested;
@@ -173,31 +178,51 @@ public class Game1 : Game
         {
             return;
         }
+        var gc = GcActivity.Now();
+        var collections = gc.Since(_gcSampled);
+        _gcSampled = gc;
 
         if (capture)
         {
             var parameters = GraphicsDevice.PresentationParameters;
             var rendering = _presentation.Rendering;
-            sink.Publish(new ClientPerformanceSample(sample, _client.RenderMetrics, parameters.BackBufferWidth,
-                parameters.BackBufferHeight, rendering.SceneScalePercent, settings.FrameLimit(IsActive), settings.VerticalSync,
-                settings.Quality, rendering.AntiAliasing, rendering.ShadowsEnabled, rendering.RealisticSky,
-                GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)));
+
+            sink.Publish(new ClientPerformanceSample(
+                sample,
+                _client.RenderMetrics,
+                parameters.BackBufferWidth,
+                parameters.BackBufferHeight,
+                rendering.SceneScalePercent,
+                settings.FrameLimit(IsActive),
+                settings.VerticalSync,
+                settings.Quality,
+                rendering.AntiAliasing,
+                rendering.ShadowsEnabled,
+                rendering.RealisticSky,
+                GC.CollectionCount(0),
+                GC.CollectionCount(1),
+                GC.CollectionCount(2)));
         }
+
         if (!_client.DiagnosticsShown)
         {
             if (capture)
             {
-                _client.Diagnostics = FormattableString.Invariant($"FPS {sample.FramesPerSecond:F0} | frame p95 {sample.FrameP95Ms:F1} ms")
-                    + FormattableString.Invariant($"\nwork {sample.WorkP95Ms:F1} ms | present {sample.PresentP95Ms:F1} ms");
+                _client.Diagnostics = FormattableString.Invariant(
+                    $"FPS {sample.FramesPerSecond:F0} | frame p95 {sample.FrameP95Ms:F1} ms")
+                    + FormattableString.Invariant(
+                        $"\nwork {sample.WorkP95Ms:F1} ms | present {sample.PresentP95Ms:F1} ms");
             }
+
             return;
         }
 
         var limit = _presentation.Requested.FrameLimit(IsActive);
         var ceiling = limit == 0 ? "unlimited" : limit.ToString();
         _client.Diagnostics = $"FPS {sample.FramesPerSecond:F0} (cap {ceiling}, VSync {(_presentation.VerticalSync ? "on" : "off")})"
-            + $"\nframe p95/p99 {sample.FrameP95Ms:F1}/{sample.FrameP99Ms:F1} ms, work {sample.WorkP95Ms:F1} ms, present {sample.PresentP95Ms:F1} ms,"
-            + $" pacing {sample.PacingP95Ms:F1} ms, {sample.AllocatedBytesPerFrame / 1024:F1} KB/frame"
+            + $"\nframe p95/p99 {sample.FrameP95Ms:F1}/{sample.FrameP99Ms:F1} ms, work {sample.WorkP95Ms:F1} ms, present {sample.PresentP95Ms:F1} ms"
+            + $" (frame wait {sample.FrameWaitP95Ms:F1}, image {sample.AcquireP95Ms:F1}, queue {sample.QueuePresentP95Ms:F1}),"
+            + $" pacing {sample.PacingP95Ms:F1} ms, {sample.AllocatedBytesPerFrame / 1024:F1} KB/frame, {collections}"
             + $"\n{GraphicsDevice.Viewport.Width}x{GraphicsDevice.Viewport.Height} | {_client.StatusText.Replace(" | ", "\n")}";
     }
 
@@ -231,7 +256,9 @@ public class Game1 : Game
         var started = Stopwatch.GetTimestamp();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
         base.EndDraw();
-        _timing.RecordPresentation(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        var present = GraphicsDevice.PresentTimings;
+        _timing.RecordPresentation(Stopwatch.GetTimestamp() - started, GC.GetAllocatedBytesForCurrentThread() - allocated,
+            new PresentParts(present.FenceWait, present.Acquire, present.QueuePresent));
         if (_shutdown is null)
         {
             _presentationController.CaptureWindowSize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);

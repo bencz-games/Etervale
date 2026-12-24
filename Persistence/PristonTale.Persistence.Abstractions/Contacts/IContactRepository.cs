@@ -8,6 +8,7 @@ public sealed record ContactRecord(ContactList List, string Name);
 public interface IContactRepository
 {
     // Both lists, each in the order its names were added.
+    [DatabaseRead]
     Task<IReadOnlyList<ContactRecord>> ListAsync(long characterId, CancellationToken ct = default);
 
     // False when the name is already on that list.

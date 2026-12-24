@@ -65,8 +65,8 @@ float2 GltfTransformedUv(uint texture, float2 uv0, float2 uv1)
 float4 GltfSample(Texture2D<float4> map, SamplerState state, uint texture, float2 uv0, float2 uv1)
 {
     float2 uv = GltfTransformedUv(texture, uv0, uv1);
-    float2 dx = ddx(uv);
-    float2 dy = ddy(uv);
+    float2 dx = ddx(uv) * exp2(MipBias);
+    float2 dy = ddy(uv) * exp2(MipBias);
     float wraps = GltfTextureReads[texture * 2 + 1].w;
     float wrapT = floor(wraps / 3.0);
     // Half the filter's footprint: the pixel's extent in UVs, at least a texel of the base level.
@@ -98,7 +98,7 @@ float3 GltfPerturb(float2 encoded, float scale, float3 n, float4 tangent)
 float3 GltfOverlaid(float3 albedo, float2 uv0)
 {
     float2 uv = uv0 + float2(GltfOverlayParams.y, 0.0);
-    float3 overlay = GltfOverlayMap.SampleGrad(GltfOverlaySampler, uv, ddx(uv), ddy(uv)).rgb;
+    float3 overlay = GltfOverlayMap.SampleGrad(GltfOverlaySampler, uv, ddx(uv) * exp2(MipBias), ddy(uv) * exp2(MipBias)).rgb;
     return GltfOverlayParams.x > 0.5 ? saturate(albedo + overlay) : albedo;
 }
 

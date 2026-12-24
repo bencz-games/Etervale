@@ -93,6 +93,15 @@ internal sealed class PristonMaterialRuntimeFactory
         return [_textureLoader.LoadTexture(assetDirectory, material.TextureName, material.OpacityName)];
     }
 
+    // Whether the material draws without blending (PristonMaterialRuntime.BlendState is Opaque): the order of its
+    // triangles within a draw then shows only where two of them meet at an equal depth.
+    internal static bool DrawsOpaque(PristonMaterial material)
+    {
+        var (alphaTest, transparent) = Classify(material);
+        return alphaTest && material.Transparency <= PristonMaterialRuntime.SolidTransparencyThreshold
+            || !transparent && material.BlendType is < PristonBlendType.Alpha or > PristonBlendType.InverseShadow;
+    }
+
     // Whether the material is cut out by its texture alpha, and whether it is drawn in the late, blended queue.
     internal static (bool AlphaTest, bool Transparent) Classify(PristonMaterial material, bool softAlpha = false)
     {

@@ -10,7 +10,7 @@ from common import (ROOT, check_assets, directory, dotnet_build, dotnet_run, fil
 def setup(a):
     tool('git')
     tool('dotnet')
-    require(any(x.startswith('10.') for x in output('dotnet', '--list-sdks').splitlines()), '.NET 10 SDK required')
+    require(output('dotnet', '--version').startswith('11.'), 'Select the .NET 11 SDK (dotnet --version)')
     if a.install_system:
         require(platform.system() == 'Linux', 'Automatic system packages are supported only on Fedora and Debian/Ubuntu')
         distro = platform.freedesktop_os_release().get('ID')
@@ -47,11 +47,12 @@ def setup(a):
                 'sdkmanager.bat' if platform.system() == 'Windows' else 'sdkmanager')
             require(manager.is_file(), 'Install Android command-line tools, then pass --sdkmanager if needed')
             # Invoke the SDK's own installer; it handles licenses and installation.
-            run(manager, f'--sdk_root={sdk}', 'platform-tools', 'platforms;android-36',
-                'build-tools;36.0.0', 'ndk;27.2.12479018')
+            run(manager, f'--sdk_root={sdk}', 'platform-tools', 'platforms;android-36', 'platforms;android-37',
+                'build-tools;37.0.0', 'ndk;27.2.12479018')
             run('dotnet', 'workload', 'install', 'android')
         android_paths(a)
-        for p in (sdk / 'platforms/android-36', sdk / 'build-tools/36.0.0', sdk / 'platform-tools'):
+        for p in (sdk / 'platforms/android-36', sdk / 'platforms/android-37',
+                  sdk / 'build-tools/37.0.0', sdk / 'platform-tools'):
             directory(p)
         suffix = '.exe' if platform.system() == 'Windows' else ''
         run(jdk / 'bin' / ('java' + suffix), '-version')

@@ -31,6 +31,11 @@ upstream notes, in `../upstream/`.
 | 017 | [window-maximize](017-window-maximize.md) | runtime, framework |
 | 018 | [window-size-before-swapchain](018-window-size-before-swapchain.md) | framework |
 | 019 | [mono-pan](019-mono-pan.md) | runtime |
+
+## GabrielAsafe fork changes
+
+| # | Document | Part |
+|---|---|---|
 | 020 | [surface-alpha-descriptors](020-surface-alpha-descriptors.md) | runtime |
 | 021 | [custom-border-features](021-custom-border-features.md) | runtime |
 | 022 | [gpu-timestamp-capabilities](022-gpu-timestamp-capabilities.md) | runtime, framework |
@@ -49,3 +54,21 @@ upstream notes, in `../upstream/`.
 | 035 | [xnb-reader-factories](035-xnb-reader-factories.md) | framework |
 | 036 | [android-wsi-recovery](036-android-wsi-recovery.md) | runtime, framework |
 | 037 | [primary-touch-pointer](037-primary-touch-pointer.md) | framework |
+
+## bencz-games upstream changes
+
+| # | Document | Part |
+|---|---|---|
+| 020 | [array-parameter-copy](020-array-parameter-copy.md) | framework |
+| 021 | [half-single-format](021-half-single-format.md) | runtime |
+| 022 | [texture-create-no-wait](022-texture-create-no-wait.md) | runtime |
+| 023 | [frames-in-flight](023-frames-in-flight.md) | runtime |
+| 024 | [constant-buffer-dirty](024-constant-buffer-dirty.md) | runtime |
+| 025 | [device-robustness](025-device-robustness.md) | runtime |
+| 026 | [uniform-rings](026-uniform-rings.md) | runtime |
+| 027 | [device-caps](027-device-caps.md) | runtime |
+| 028 | [rectangle-clear](028-rectangle-clear.md) | runtime, framework |
+| 029 | [present-timings](029-present-timings.md) | runtime, framework |
+| 030 | [net11-framework](030-net11-framework.md) | framework |
+| 031 | [indirect-draws](031-indirect-draws.md) | runtime, framework |
+| 032 | [texture-table](032-texture-table.md) | runtime, framework, pipeline |

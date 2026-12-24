@@ -7,7 +7,8 @@ namespace PristonTale.Engine3D.Rendering;
 // One frame's inputs of the scene effects (PristonShaderLibrary.ApplyFrame). Exposure is the frame's nominal display
 // scale: display-referred inputs (the sky dome, self-illumination, unlit effects) are divided by it so they display at
 // their authored level when the automatic exposure sits at the light model's reading. EmissionScale is the radiance of
-// an emissive albedo of 1 (at least 1 / Exposure; brighter at night, Lighting/PristonPhotometry).
+// an emissive albedo of 1 (at least 1 / Exposure; brighter at night, Lighting/PristonPhotometry). MipBias is log2 of
+// the scene's share of the output size (PristonSceneTargets.Scale): the surfaces' texture LOD bias.
 internal readonly record struct PristonFrameContext(
     Matrix View,
     Matrix Projection,
@@ -29,7 +30,8 @@ internal readonly record struct PristonFrameContext(
     PristonLampShadowFrame LampShadows = default,
     Lighting.PristonTileLights Tiles = default,
     PristonEnvironmentFrame Environment = default,
-    PristonCloudShadowFrame CloudShadow = default);
+    PristonCloudShadowFrame CloudShadow = default,
+    float MipBias = 0f);
 
 // The clouds' shadow of the realistic sky (Atmosphere/PristonPhysicalSky): their transmittance map and how surfaces
 // read it (x one over its extent, yz its centre, w strength); Map null: none.

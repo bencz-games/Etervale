@@ -7,6 +7,7 @@ public enum StreamingStep
 {
     TextureUpload,
     MaterialSetup,
+    StaticBufferCreate,
     StaticMeshUpload,
     AnimatedMeshUpload,
     ShadowAggregateUpload,

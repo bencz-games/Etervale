@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -14,7 +15,7 @@ public static class PristonActorPalette
 
         for (int index = 0; index < palette.Length; index++)
         {
-            palette[index] = skeleton[bones[index]] * world;
+            palette[index] = PristonSimd.Multiply(skeleton[bones[index]], world);
         }
     }
 }

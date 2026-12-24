@@ -169,8 +169,10 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
             SingleWriter = true,
             FullMode = BoundedChannelFullMode.Wait
         });
-    // The share of a frame presence updates may take (DrainPresence), and how many apply however long they take.
+    // The share of a frame presence updates may take at 60 FPS (DrainPresence, scaled by _frameBudget), and how many apply
+    // however long they take.
     private static readonly TimeSpan PresenceBudget = TimeSpan.FromMilliseconds(4);
+    private readonly FrameBudget _frameBudget = new();
     private const int MinPresencePerFrame = 8;
     // A walk toward a skill target reports its destination again once the target has moved this far from it.
     private const float ApproachReportDistance = 16f;
@@ -426,6 +428,8 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
     private const float WarpCorrection = 200f;
     private float _pendingWarpDelay;
 
+    public GameplayFrameTimes Times { get; } = new();
+
     public void Update(GameTime gameTime)
     {
         _npcAudio?.Update();
@@ -444,16 +448,21 @@ public sealed partial class GameScene : IDisposable, IHudPortraitScene
         {
             _fieldAudio?.Update(_playerBody.Position, TimeOfDay, frameDt);
         }
-        var completedField = _fieldStreamer?.Update();
+        _frameBudget.Observe(gameTime.ElapsedGameTime.TotalSeconds);
+        var completedField = _fieldStreamer?.Update(_frameBudget);
         if (completedField is not null)
         {
             _fields.Add(completedField);
             InvalidateGround();
         }
         _skillClockMs = gameTime.TotalGameTime.TotalMilliseconds;
+        var started = GameplayFrameTimes.Begin();
         DrainPresence(frameDt);
+        Times.End(GameplaySection.Presence, started);
         KeepOnFloor(frameDt);
+        started = GameplayFrameTimes.Begin();
         UpdateSkills(gameTime);
+        Times.End(GameplaySection.Skills, started);
         UpdateItemEffects(frameDt);
         ApplyPositionCorrection(frameDt);
         UpdatePlayerInput(gameTime);

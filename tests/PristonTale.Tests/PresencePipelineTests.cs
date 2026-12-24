@@ -23,6 +23,7 @@ internal static class PresencePipelineTests
     {
         yield return ("presence frames are reused only when no reader pins them and never while an outbox can still hand them out", FramesAsync);
         yield return ("a description encoded once for all receivers is byte for byte what one receiver would encode", SharedWireAsync);
+        yield return ("a change of life, mana or stamina alone goes out as the owner's vitals and leaves the client what a full status gives", VitalsAsync);
         yield return ("a new large frame describing one entity takes one pooled buffer, not one for every entity", SharedWireBuffersAsync);
         yield return ("a receiver reading another language's names never shares the frame's descriptions", LanguageDescriptionsAsync);
         yield return ("events routed by the entities a receiver knows are the events a full scan finds, in the field's order", RoutedEventsAsync);
@@ -127,6 +128,93 @@ internal static class PresencePipelineTests
         Assert.True(again.SequenceEqual(first) && allocated < maxFrameBytes, $"a new frame of {crowd} describing one entity allocated {allocated} bytes");
         wire.Reset(crowd);
         return Task.CompletedTask;
+    }
+
+    private static Task VitalsAsync()
+    {
+        // Buffed, so the derived values the copy keeps are not the bare class's.
+        var character = new CharacterClassRegistry().CreatePlayer(PlayerClass.Fighter, "Vitals", 30);
+        character.Effects.Apply(new EffectSpec(0x0A00_0010, EffectSourceKind.Item, false, [StatModifier.Flat(StatKind.Defence, 40),
+            StatModifier.Flat(StatKind.AttackRating, 25), StatModifier.Flat(StatKind.MoveSpeed, 1), StatModifier.Flat(StatKind.MaxLife, 50)]), 7, 60_000f);
+        var wire = new WireRoundTrip(1);
+        var owner = OwnerState.Capture(character);
+        var first = wire.Encode(new WorldSnapshot(1, [], owner: owner));
+        Assert.True(Codes(first).Contains(Protocol.Binary.EtervaleOpcodes.OwnerStatus), "the first owner state did not go out whole");
+        Received(wire, first);
+
+        // A hit taken and a spell and a run paid for: the state keeps everything else and equals a full capture's.
+        character.Life -= 10;
+        character.Mana -= 5;
+        character.Stamina -= 3;
+        var hurt = OwnerState.Capture(character, owner);
+        var full = OwnerState.Capture(character);
+        Assert.True(ReferenceEquals(hurt.Items, owner.Items) && WireMapping.Status(hurt) == WireMapping.Status(full)
+            && ItemBytes(hurt).SequenceEqual(ItemBytes(full)) && hurt.Skills.SequenceEqual(full.Skills) && hurt.PremiumTimers.SequenceEqual(full.PremiumTimers)
+            && hurt.Aging.SequenceEqual(full.Aging), "a change of the vitals alone did not keep the rest of the owner state");
+        var vitals = wire.Encode(new WorldSnapshot(2, [], owner: hurt));
+        Assert.True(Codes(vitals) is [Protocol.Binary.EtervaleOpcodes.OwnerVitals], "the vitals did not go out alone");
+        var received = Received(wire, vitals);
+        Assert.True(received is { Life: var life, Mana: var mana, Stamina: var stamina } && life == character.Life && mana == character.Mana
+            && stamina == character.Stamina && received.Money == character.Money && received.Level == 30, "the client did not take the vitals");
+
+        // A new owner with nothing new on the wire sends nothing.
+        Assert.True(wire.Encode(new WorldSnapshot(3, [], owner: hurt with { })).Count == 0, "an owner unchanged on the wire was sent");
+
+        // Only the equipment status changes (a critical buff): it goes out with the full status, which publishes it.
+        character.Effects.Apply(new EffectSpec(0x0A00_0011, EffectSourceKind.Item, false, [StatModifier.Flat(StatKind.CriticalChance, 30)]), 7, 60_000f);
+        var critical = OwnerState.Capture(character, hurt);
+        Assert.True(WireMapping.Status(critical) == WireMapping.Status(hurt), "the critical buff changed the owner status");
+        var equipment = wire.Encode(new WorldSnapshot(4, [], owner: critical));
+        Assert.True(Codes(equipment) is [Protocol.Binary.EtervaleOpcodes.OwnerItemStatus, Protocol.Binary.EtervaleOpcodes.OwnerStatus]
+            && Received(wire, equipment).CriticalChance == critical.CriticalChance, "an equipment status change did not reach the client");
+
+        // The vitals and the equipment status together, then money: each goes out whole.
+        character.Life -= 10;
+        character.Effects.Apply(new EffectSpec(0x0A00_0012, EffectSourceKind.Item, false, [StatModifier.Flat(StatKind.ResistFire, 20)]), 7, 60_000f);
+        var burnt = OwnerState.Capture(character, critical);
+        var both = wire.Encode(new WorldSnapshot(5, [], owner: burnt));
+        Assert.True(Codes(both).Contains(Protocol.Binary.EtervaleOpcodes.OwnerItemStatus) && Received(wire, both) is { Life: var hit } scorched
+            && hit == character.Life && scorched.Resistances.Fire == burnt.Resistances.Fire, "vitals with an equipment change did not go out whole");
+        Assert.True(character.TryChangeMoney(100), "the money did not change");
+        var richer = OwnerState.Capture(character, burnt);
+        var whole = wire.Encode(new WorldSnapshot(6, [], owner: richer));
+        Assert.True(Codes(whole).Contains(Protocol.Binary.EtervaleOpcodes.OwnerStatus), "a money change went out as vitals");
+        Assert.True(Received(wire, whole).Money == character.Money, "the client did not take the money");
+
+        Assert.Throws<InvalidDataException>(() => new WireRoundTrip(1).Decoder.OnOwnerVitals(new OwnerVitalsPacket(1, 1, 1)),
+            "vitals before any owner status were taken");
+        var packet = new byte[OwnerVitalsPacket.Size + 1];
+        new OwnerVitalsPacket(1, 2, 3).Write(packet);
+        var versioned = packet[..OwnerVitalsPacket.Size];
+        versioned[Protocol.Binary.FrameCodec.HeaderSize] = 9;
+        var longer = (byte[])packet.Clone();
+        BitConverter.TryWriteBytes(longer.AsSpan(0, 4), longer.Length);
+        Assert.True(OwnerVitalsPacket.Read(packet.AsSpan(0, OwnerVitalsPacket.Size)) == new OwnerVitalsPacket(1, 2, 3), "the vitals did not round-trip");
+        Assert.Throws<InvalidDataException>(() => OwnerVitalsPacket.Read(versioned), "vitals of an unknown version were read");
+        Assert.Throws<InvalidDataException>(() => OwnerVitalsPacket.Read(longer), "vitals of another size were read");
+        return Task.CompletedTask;
+    }
+
+    private static uint[] Codes(List<byte[]> packets) => packets.Select(static packet => BitConverter.ToUInt32(packet, 4)).ToArray();
+
+    private static OwnerState Received(WireRoundTrip wire, List<byte[]> packets)
+    {
+        OwnerState? owner = null;
+        foreach (var packet in packets)
+        {
+            if (wire.Decoder.TryHandle(packet, out var update) && update?.Owner is { } state)
+            {
+                owner = state;
+            }
+        }
+
+        return owner ?? throw new InvalidOperationException("the owner state did not arrive");
+    }
+
+    private static byte[] ItemBytes(OwnerState owner)
+    {
+        var buffer = new byte[OwnerItemStatusPacket.Size];
+        return buffer.AsSpan(0, ItemWireMapping.Status(owner).Write(buffer)).ToArray();
     }
 
     private static Task SharedWireAsync()

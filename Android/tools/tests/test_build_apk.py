@@ -20,7 +20,7 @@ def elf(machine=183, alignment=16384):
     return bytes(data)
 
 
-def package(path, native, *, aligned=True, abi="arm64-v8a", compress=False, extra_content=False):
+def package(path, native, *, aligned=True, abi="arm64-v8a", compress=False, extra_content=False, coreclr=True, mono=False):
     content = b"XNB fixture"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("AndroidManifest.xml", b"manifest")
@@ -28,13 +28,19 @@ def package(path, native, *, aligned=True, abi="arm64-v8a", compress=False, extr
         archive.writestr("assets/Content/Fonts/UI.xnb", content)
         if extra_content:
             archive.writestr("assets/Content/stale.xnb", content)
-        name = f"lib/{abi}/libmgruntime.so"
-        entry = zipfile.ZipInfo(name)
-        if aligned:
-            padding = (-(archive.fp.tell() + 30 + len(name) + 4)) % 16384
-            entry.extra = struct.pack("<HH", 0xCAFE, padding) + bytes(padding)
-        entry.compress_type = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
-        archive.writestr(entry, native)
+        native_files = {"libmgruntime.so": native}
+        if coreclr:
+            native_files.update({"libcoreclr.so": elf(), "libclrjit.so": elf()})
+        if mono:
+            native_files["libmonosgen-2.0.so"] = elf()
+        for filename, data in native_files.items():
+            name = f"lib/{abi}/{filename}"
+            entry = zipfile.ZipInfo(name)
+            if aligned:
+                padding = (-(archive.fp.tell() + 30 + len(name) + 4)) % 16384
+                entry.extra = struct.pack("<HH", 0xCAFE, padding) + bytes(padding)
+            entry.compress_type = zipfile.ZIP_DEFLATED if compress else zipfile.ZIP_STORED
+            archive.writestr(entry, data)
     return {"Fonts/UI.xnb": hashlib.sha256(content).hexdigest()}
 
 
@@ -58,8 +64,14 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "package identity"):
             validate_badging(package.replace("com.etervale.game", "com.example.game") + "minSdkVersion:'26'\n")
 
-    def test_release_is_not_debuggable(self):
+    def test_target_sdk(self):
         badging = "package: name='com.etervale.game'\nminSdkVersion:'26'\n"
+        for target in ("", "targetSdkVersion:'37'\n", "targetSdkVersion:'36'\ntargetSdkVersion:'37'\n"):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, "target SDK"):
+                validate_badging(badging + target)
+
+    def test_release_is_not_debuggable(self):
+        badging = "package: name='com.etervale.game'\nminSdkVersion:'26'\ntargetSdkVersion:'36'\n"
         validate_badging(badging, "Release")
         validate_badging(badging + "application-debuggable\n", "Debug")
         with self.assertRaisesRegex(ValueError, "Release APK is debuggable"):
@@ -93,6 +105,8 @@ class PackagingTests(unittest.TestCase):
             extracted = root / "runtime.so"
             libraries = inspect_apk(apk, content, extracted)
             self.assertEqual(libraries["libmgruntime.so"]["load_alignments"], [16384])
+            self.assertIn("libcoreclr.so", libraries)
+            self.assertIn("libclrjit.so", libraries)
             self.assertEqual(extracted.read_bytes(), elf())
 
     def test_invalid_packages(self):
@@ -103,6 +117,8 @@ class PackagingTests(unittest.TestCase):
             (elf(), {"abi": "x86_64"}, "Unexpected ABI"),
             (elf(), {"compress": True}, "Compressed native"),
             (elf(), {"extra_content": True}, "Packaged Content mismatch"),
+            (elf(), {"coreclr": False}, "CoreCLR/JIT"),
+            (elf(), {"mono": True}, "Unexpected Mono"),
         ]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

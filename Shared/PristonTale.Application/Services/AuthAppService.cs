@@ -1,6 +1,5 @@
 using PristonTale.Application.Sessions;
 using PristonTale.Persistence.Abstractions.Accounts;
-using PristonTale.Persistence.Abstractions.Security;
 using PristonTale.Contracts.Sessions;
 
 namespace PristonTale.Application.Services;
@@ -9,11 +8,13 @@ public sealed class AuthAppService
 {
     private readonly ISessionRegistry _sessions;
     private readonly IAccountRepository _accounts;
+    private readonly PasswordVerifier _passwords;
 
-    public AuthAppService(ISessionRegistry sessions, IAccountRepository accounts)
+    public AuthAppService(ISessionRegistry sessions, IAccountRepository accounts, PasswordVerifier passwords)
     {
         _sessions = sessions;
         _accounts = accounts;
+        _passwords = passwords;
     }
 
     public async Task<LoginOutcome> LoginAsync(string account, string password, CancellationToken ct = default)
@@ -27,6 +28,12 @@ public sealed class AuthAppService
 
         if (record is null)
         {
+            if (_passwords.TryVerifyUnknown(password) is not { } unknown)
+            {
+                return LoginOutcome.Denied(LoginFailure.Busy);
+            }
+
+            await unknown.WaitAsync(ct);
             return LoginOutcome.Denied(LoginFailure.BadCredentials);
         }
 
@@ -35,7 +42,12 @@ public sealed class AuthAppService
             return LoginOutcome.Denied(LoginFailure.LoginDenied);
         }
 
-        if (!PasswordHasher.Verify(password, record.PasswordHash))
+        if (_passwords.TryVerify(password, record.PasswordHash) is not { } verification)
+        {
+            return LoginOutcome.Denied(LoginFailure.Busy);
+        }
+
+        if (!await verification.WaitAsync(ct))
         {
             return LoginOutcome.Denied(LoginFailure.BadCredentials);
         }

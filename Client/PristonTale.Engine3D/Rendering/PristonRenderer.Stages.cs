@@ -118,6 +118,8 @@ public sealed partial class PristonRenderer
         AddAnimatedModelGroups(animatedModels, handle);
 
         AddStaticShadowAggregate(handle, shadowCollector);
+        handle.Arena.Allocate(_graphicsDevice);
+        handle.Arena.UploadAll();
 
         LogAnimatedStageSummary(handle);
         AssignEmitterGlowColors(handle, stage);
@@ -184,17 +186,19 @@ public sealed partial class PristonRenderer
     {
         var cpuBuilder = new PristonGpuMeshBuilder(null);
         var shadowCollector = new StaticShadowCollector();
-        var bakedLight = PristonStageBakedLight.For(stage);
+        // Built on the thread pool (about 18 ms for Ricarten), so no upload step waits for it on the render thread.
+        var bakedLight = Task.Run(() => PristonStageBakedLight.For(stage));
         var lightField = Task.Run(() => PristonStageLightField.Build(stage));
-        var animatedPreparation = Task.Run(() =>
+        var animatedPreparation = Task.Run(async () =>
         {
+            var light = await bakedLight;
             // By reference: a cached model listed twice is prepared once, and the record is not hashed by value.
             var prepared = new Dictionary<PristonModel, PreparedAnimatedModel>(ReferenceEqualityComparer.Instance);
             foreach (var model in models)
             {
                 if (model.IsAnimated && !prepared.ContainsKey(model))
                 {
-                    prepared.Add(model, PrepareAnimatedModel(model, Matrix.Identity, bakedLight));
+                    prepared.Add(model, PrepareAnimatedModel(model, Matrix.Identity, light));
                 }
             }
 
@@ -216,9 +220,9 @@ public sealed partial class PristonRenderer
         }
 
         var groupsTask = Task.Run(() => BuildStageGroups(stage));
-        while (!groupsTask.IsCompleted)
+        foreach (var wait in WaitFor(groupsTask))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var step in AddGroupsIncrementally(
@@ -238,9 +242,9 @@ public sealed partial class PristonRenderer
             var directory = Path.GetDirectoryName(model.Path) ?? ".";
             if (model.IsAnimated)
             {
-                while (!animatedPreparation.IsCompleted)
+                foreach (var wait in WaitFor(animatedPreparation))
                 {
-                    yield return StreamingWork.Wait;
+                    yield return wait;
                 }
 
                 var prepared = CompletedResult(animatedPreparation)[model];
@@ -252,10 +256,10 @@ public sealed partial class PristonRenderer
             }
             else
             {
-                var modelTask = Task.Run(() => WithBakedLight(PristonModelGeometry.BuildGroups(model, Matrix.Identity, Color.White), model.Materials, bakedLight));
-                while (!modelTask.IsCompleted)
+                var modelTask = Task.Run(async () => WithBakedLight(PristonModelGeometry.BuildGroups(model, Matrix.Identity, Color.White), model.Materials, await bakedLight));
+                foreach (var wait in WaitFor(modelTask))
                 {
-                    yield return StreamingWork.Wait;
+                    yield return wait;
                 }
 
                 foreach (var step in AddGroupsIncrementally(
@@ -276,15 +280,28 @@ public sealed partial class PristonRenderer
             yield return step;
         }
 
-        while (!lightField.IsCompleted)
+        foreach (var wait in WaitFor(lightField))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         handle.LightField = CompletedResult(lightField);
         foreach (var step in AddStaticShadowAggregateIncrementally(handle, shadowCollector, cpuBuilder))
         {
             yield return step;
+        }
+
+        // The buffers' creation is a step of its own, the copies one a step.
+        handle.Arena.Allocate(_graphicsDevice);
+        if (handle.Arena.HasPendingUploads)
+        {
+            yield return new StreamingWork(StreamingStep.StaticBufferCreate, 0);
+        }
+
+        while (handle.Arena.HasPendingUploads)
+        {
+            var (step, bytes) = handle.Arena.UploadNext();
+            yield return new StreamingWork(step, bytes);
         }
     }
 
@@ -302,6 +319,15 @@ public sealed partial class PristonRenderer
         }
 
         return bounds;
+    }
+
+    // One PreparationWait step a frame until the task ends.
+    private static IEnumerable<StreamingWork> WaitFor(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            yield return new StreamingWork(StreamingStep.PreparationWait, 0, task);
+        }
     }
 
     private static T CompletedResult<T>(Task<T> task)
@@ -397,21 +423,19 @@ public sealed partial class PristonRenderer
 
             return batches;
         });
-        while (!preparation.IsCompleted)
+        foreach (var wait in WaitFor(preparation))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var prepared in CompletedResult(preparation))
         {
-            var uploaded = prepared.Mesh is null ? null : _meshBuilder.Upload(prepared.Mesh);
             handle.Batches.Add(new RenderBatch(
                 prepared.Vertices,
                 [],
-                uploaded,
+                prepared.Mesh is null ? null : handle.Arena.Add(prepared.Mesh),
                 prepared.Material,
                 ShadowCoveredByAggregate: prepared.ShadowCoveredByAggregate));
-            yield return new StreamingWork(StreamingStep.StaticMeshUpload, PristonGpuMeshBuilder.EstimateBytes(prepared.Mesh));
         }
     }
 
@@ -436,14 +460,14 @@ public sealed partial class PristonRenderer
 
     private void AddStaticShadowAggregate(RenderStageHandle handle, StaticShadowCollector collector)
     {
-        if (collector.Count == 0)
+        if (collector.IsEmpty)
         {
             return;
         }
 
         foreach (var cell in collector.OrderedCells())
         {
-            var mesh = _meshBuilder.CreateStaticMesh(cell.ToArray());
+            var mesh = handle.Arena.Add(_meshBuilder.PrepareStaticMesh(cell.ToArray()));
             handle.ShadowBatches.Add(new RenderBatch([], [], mesh, collector.Material, ForceCastsShadow: true));
         }
     }
@@ -453,14 +477,15 @@ public sealed partial class PristonRenderer
         StaticShadowCollector collector,
         PristonGpuMeshBuilder cpuBuilder)
     {
-        if (collector.Count == 0)
+        if (collector.IsEmpty)
         {
             yield break;
         }
 
-        var cells = collector.OrderedCells().Select(static cell => cell.ToArray()).ToArray();
+        // The binning and the cells' copies are CPU work: on the thread pool, between frames.
         var preparation = Task.Run(() =>
         {
+            var cells = collector.OrderedCells().Select(static cell => cell.ToArray()).ToArray();
             var prepared = new PristonGpuMeshBuilder.PreparedMesh[cells.Length];
             for (var index = 0; index < cells.Length; index++)
             {
@@ -469,16 +494,15 @@ public sealed partial class PristonRenderer
 
             return prepared;
         });
-        while (!preparation.IsCompleted)
+        foreach (var wait in WaitFor(preparation))
         {
-            yield return StreamingWork.Wait;
+            yield return wait;
         }
 
         foreach (var prepared in CompletedResult(preparation))
         {
-            var mesh = _meshBuilder.Upload(prepared);
+            var mesh = handle.Arena.Add(prepared, StreamingStep.ShadowAggregateUpload);
             handle.ShadowBatches.Add(new RenderBatch([], [], mesh, collector.Material, ForceCastsShadow: true));
-            yield return new StreamingWork(StreamingStep.ShadowAggregateUpload, PristonGpuMeshBuilder.EstimateBytes(prepared));
         }
     }
 

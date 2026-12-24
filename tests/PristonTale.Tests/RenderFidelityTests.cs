@@ -11,9 +11,55 @@ internal static class RenderFidelityTests
         yield return ("mip chains weight colour by alpha so transparent key colours do not bleed", MipChainAlphaWeightedAsync);
         yield return ("cutout mip chains preserve the base alpha-test coverage", MipChainCoverageAsync);
         yield return ("data mip chains average the stored values and keep each packed normal pair a unit direction", MipChainDataAsync);
+        yield return ("mip levels of odd and one-texel-wide sizes average each texel's clamped 2x2 footprint", MipChainOddSizesAsync);
         yield return ("vertex animation clock wraps on a common period without a phase jump", VertexClockAsync);
         yield return ("frame profiler accumulates CPU sections without GPU timers", ProfilerAsync);
         yield return ("original light levels map to illuminance by the calibrated power curve", LightLevelsAsync);
+    }
+
+    // The chain is built over the front of one buffer; each level must still average the level above it as a separate
+    // copy would, at sizes whose footprints clamp at the last row or column.
+    private static Task MipChainOddSizesAsync()
+    {
+        var random = new Random(31);
+        foreach (var (width, height) in new[] { (3, 2), (1, 3), (5, 1), (7, 5), (2, 7), (1, 1) })
+        {
+            var pixels = new Color[width * height];
+            for (var index = 0; index < pixels.Length; index++)
+            {
+                pixels[index] = new Color(random.Next(256), random.Next(256), random.Next(256), random.Next(256));
+            }
+
+            var levels = PristonMipChain.BuildData(pixels, width, height);
+            var texels = Array.ConvertAll(pixels, static pixel => pixel.ToVector4());
+            int w = width, h = height;
+            for (var level = 1; level < levels.Length; level++)
+            {
+                var nextWidth = Math.Max(1, w / 2);
+                var nextHeight = Math.Max(1, h / 2);
+                var next = new Vector4[nextWidth * nextHeight];
+                for (var y = 0; y < nextHeight; y++)
+                {
+                    for (var x = 0; x < nextWidth; x++)
+                    {
+                        int x0 = Math.Min(x * 2, w - 1), x1 = Math.Min(x0 + 1, w - 1);
+                        int y0 = Math.Min(y * 2, h - 1), y1 = Math.Min(y0 + 1, h - 1);
+                        next[y * nextWidth + x] = (texels[y0 * w + x0] + texels[y0 * w + x1] + texels[y1 * w + x0] + texels[y1 * w + x1]) * 0.25f;
+                    }
+                }
+
+                for (var index = 0; index < next.Length; index++)
+                {
+                    Assert.True(levels[level][index] == new Color(next[index]), $"{width}x{height} level {level} texel {index}");
+                }
+
+                texels = next;
+                w = nextWidth;
+                h = nextHeight;
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     private static Task VertexClockAsync()

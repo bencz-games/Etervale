@@ -8,6 +8,23 @@ internal static class WorldTickTests
     public static IEnumerable<(string, Func<Task>)> Cases()
     {
         yield return ("the tick schedule keeps absolute times, runs owed ticks back to back and skips a stall past its catch-up", ScheduleAsync);
+        yield return ("the tick waiter waits at least until the tick is due and returns at once when the server stops", WaiterAsync);
+    }
+
+    private static Task WaiterAsync()
+    {
+        using var stop = new ManualResetEvent(false);
+        using var waiter = new TickWaiter(stop);
+        var wait = System.Diagnostics.Stopwatch.Frequency / 50;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        waiter.Wait(wait);
+        var elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+        Assert.True(elapsed >= wait - System.Diagnostics.Stopwatch.Frequency / 2000, $"the waiter woke {elapsed} of {wait} ticks early");
+        stop.Set();
+        started = System.Diagnostics.Stopwatch.GetTimestamp();
+        waiter.Wait(System.Diagnostics.Stopwatch.Frequency * 10);
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds < 1, "the waiter ignored the stop handle");
+        return Task.CompletedTask;
     }
 
     private static Task ScheduleAsync()

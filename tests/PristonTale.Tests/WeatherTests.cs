@@ -365,6 +365,26 @@ internal static class WeatherTests
             Assert.True(MathF.Abs(low[channel] - high[channel]) < 1e-4f && low[channel] is >= 0f and <= 1f, $"the noise's channel {channel} did not tile");
         }
 
+        // The coverage texture is the volume's R between the two texel rows around CoverageSlice, at SmoothNoise's eased
+        // weight (0.37 * 64 + 0.5 = 24.18: rows 23 and 24, weight 0.18^2 * (3 - 0.36)).
+        const int size = 4 * 4;
+        var volume = new Microsoft.Xna.Framework.Graphics.PackedVector.HalfVector4[size * size * size];
+        for (var index = 0; index < volume.Length; index++)
+        {
+            volume[index] = new Microsoft.Xna.Framework.Graphics.PackedVector.HalfVector4((index % 97) / 97f, 0f, 0f, 0f);
+        }
+
+        var coverage = PristonCloudNoise.Coverage(volume, size);
+        var p = PristonCloudNoise.CoverageSlice * size + 0.5f;
+        var eased = (p - MathF.Floor(p)) * (p - MathF.Floor(p)) * (3f - 2f * (p - MathF.Floor(p)));
+        var lower = (int)MathF.Floor(p) - 1;
+        foreach (var (u, w) in new[] { (0, 0), (3, 7), (15, 15) })
+        {
+            var below = volume[(w * size + lower) * size + u].ToVector4().X;
+            var above = volume[(w * size + lower + 1) * size + u].ToVector4().X;
+            Assert.Near(below + (above - below) * eased, coverage[w * size + u].ToSingle(), 2e-3f);
+        }
+
         return Task.CompletedTask;
     }
 

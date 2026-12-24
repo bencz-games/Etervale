@@ -18,6 +18,7 @@ FluentMigrator migrations, the schema, and the SQLite and PostgreSQL providers. 
 | --- | --- |
 | `Persistence/PristonTale.Persistence.Abstractions/` | Provider-neutral contracts and records; references only Simulation |
 | `.../IDbConnectionFactory.cs`, `IDatabaseMigrator.cs` | Open a provider connection; apply pending migrations |
+| `.../DatabaseReadAttribute.cs` | Marks a repository method that only reads (the SQLite read threads take it) |
 | `.../Accounts/` | `AccountRecord` (with `GmLevel`), `IAccountRepository` |
 | `.../GameMasters/IGameMasterRepository.cs` | Set a game-master level, append and read the audit trail, move a character between accounts |
 | `.../GameLogs/GameLogRecords.cs` | `IGameLogRepository` and the game log records: item transfers, currency sinks, server events |
@@ -32,7 +33,7 @@ FluentMigrator migrations, the schema, and the SQLite and PostgreSQL providers. 
 | `Persistence/PristonTale.Persistence/Repositories/` | `Dapper*Repository` implementations shared by both providers |
 | `Persistence/PristonTale.Persistence/PersistenceServiceCollectionExtensions.cs` | `AddPristonRepositories`: the repositories and the migration runner both providers register, given the provider's migration processor |
 | `Persistence/PristonTale.Persistence/Migrations/` | `M013Baseline`, `M014PortraitData`, `M015NpcServices`, `M016QuestData`, `M019GameMasters`, `M021MonsterSkillData`, `M022MonsterExperience64`, `M023ItemFootprints`, `M024WorldDataFields`, `M026Contacts`, `M027CatalogIdentities`, `M028WorldCatalog`, `M029NpcPlacementFacts`, `M030CharacterSaveSequence`, `M031GameLogs`, `M032StarterGifts`, `M033HelpPet`, `M034StarterOffHand`, `M035FieldOrder`, `M036CatalogPortuguese`, `M037Clans`, `M038Castle`, `M039CastleTreasury`, `M040Bellatra`, `FluentMigratorDatabaseMigrator` |
-| `Persistence/PristonTale.Persistence.Sqlite/` | `AddPristonSqlite`, connection factory (WAL), Dapper type handlers |
+| `Persistence/PristonTale.Persistence.Sqlite/` | `AddPristonSqlite`, connection factory (WAL), Dapper type handlers, the SQLite threads (`SqliteThreads`, `SqliteRepositoryProxy`) |
 | `Persistence/PristonTale.Persistence.Postgres/` | `AddPristonPostgres`, `NpgsqlDataSource` factory, `jsonb` handler for `JsonText` |
 | `docker-compose.yml` | Local PostgreSQL 17 for development |
 
@@ -295,6 +296,7 @@ These tables keep what the catalog tables cannot express. They are rewritten on 
 | JSON columns | `TEXT` | `jsonb` (converted in `M013Baseline`) |
 | Type handlers | `SqliteTypeMapping`: bool as 0/1, int16/int32 sent as int64, float sent as double, `JsonText` as string, `DateTime` read as UTC | `JsonTextNpgsqlHandler` only |
 | Registration | `SqliteTypeMapping.EnsureRegistered()` runs from both the DI extension and `SqliteConnectionFactory` | In `AddPristonPostgres` |
+| Threads | `AddPristonRepositories` hands every repository to `SqliteRepositoryProxy.Wrap`: each call runs, in the caller's execution context, on the process-wide SQLite threads (`SqliteThreads`) and its task completes for the caller on the thread pool. Methods marked `[DatabaseRead]` run on four read threads, every other method on one write thread (SQLite takes one writer at a time), so a write waiting for the lock never holds the reads back (WAL lets them go on beside it). Microsoft.Data.Sqlite's asynchronous methods run synchronously and a locked statement sleeps and retries up to its command timeout (30 s) inside them, so a slow or locked database holds those threads and queues the calls behind them instead of the thread pool the sessions, presence and tick continuations run on. A body runs there up to its first await that does not complete at once (every SQLite call completes at once). A repository method that returns no task or takes a `ref`/`out` parameter is refused when the proxy is made | Npgsql is asynchronous; no proxy |
 | Path | Server and DevAccounts resolve relative paths against the directory holding `PristonTale.sln` (`DataPath.Resolve`); the parent directory is created | Connection string |
 
 SQLite writes `-wal` and `-shm` files next to the database while in use; copy all three, or stop every process

@@ -4014,6 +4014,34 @@ namespace MonoGame.Effect.TPGParser
                 return;
             }
 
+             // Concat Rule (Etervale fork, issue 032: an array of samplers, Name[] or Name[N])
+            tok = scanner.LookAhead(TokenType.OpenSquareBracket); // Option Rule
+            if (tok.Type == TokenType.OpenSquareBracket)
+            {
+                tok = scanner.Scan(TokenType.OpenSquareBracket); // Terminal Rule: OpenSquareBracket
+                n = node.CreateNode(tok, tok.ToString() );
+                node.Token.UpdateRange(tok);
+                node.Nodes.Add(n);
+
+                tok = scanner.LookAhead(TokenType.Number); // Option Rule
+                if (tok.Type == TokenType.Number)
+                {
+                    tok = scanner.Scan(TokenType.Number); // Terminal Rule: Number
+                    n = node.CreateNode(tok, tok.ToString() );
+                    node.Token.UpdateRange(tok);
+                    node.Nodes.Add(n);
+                }
+
+                tok = scanner.Scan(TokenType.CloseSquareBracket); // Terminal Rule: CloseSquareBracket
+                n = node.CreateNode(tok, tok.ToString() );
+                node.Token.UpdateRange(tok);
+                node.Nodes.Add(n);
+                if (tok.Type != TokenType.CloseSquareBracket) {
+                    tree.Errors.Add(new ParseError("Unexpected token '" + tok.Text.Replace("\n", "") + "' found. Expected " + TokenType.CloseSquareBracket.ToString(), 0x1001, tok));
+                    return;
+                }
+            }
+
              // Concat Rule
             tok = scanner.LookAhead(TokenType.Colon); // ZeroOrMore Rule
             while (tok.Type == TokenType.Colon)

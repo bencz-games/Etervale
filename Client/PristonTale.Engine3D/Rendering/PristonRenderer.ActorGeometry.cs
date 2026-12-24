@@ -10,6 +10,7 @@ using PristonTale.Engine3D.Rendering.Lighting;
 using PristonTale.Engine3D.Rendering.Post;
 using PristonTale.Contracts.Motion;
 using PristonTale.Contracts.Units;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -39,6 +40,8 @@ public sealed partial class PristonRenderer
         var meshDir = Path.GetDirectoryName(actor.Mesh.Path) ?? ".";
         var prepared = PreparedActorGeometries.GetValue(actor, PrepareActorGeometry);
         runtime.SetBoneMap(prepared.BoneMap);
+        runtime.BoneBounds = prepared.BoneBounds;
+        runtime.BoundBones = prepared.BoundBones;
         var resource = AcquireActorGpuResource(actor, meshDir, prepared);
         runtime.GpuResource = resource;
 
@@ -66,9 +69,8 @@ public sealed partial class PristonRenderer
                 runtime.AddBatch(batch);
             }
 
-            if (resource.ShadowAggregate is not null)
+            foreach (var item in resource.ShadowAggregates)
             {
-                var item = resource.ShadowAggregate;
                 var shadowBatch = new RenderBatch(
                     [],
                     [],
@@ -105,9 +107,11 @@ public sealed partial class PristonRenderer
     {
         if (!_actorGpuResources.TryGetValue(actor, out var resource))
         {
+            // The shadow aggregates: the single-sided materials' meshes in one (the sun's cascades cull their back faces) and
+            // the two-sided ones' in the other, so each draws with its own materials' sidedness.
             var materials = new PristonMaterialRuntime[prepared.Batches.Length];
-            var aggregateCandidates = new List<PreparedSkinnedMesh>(prepared.Batches.Length);
-            PristonMaterialRuntime shadowMaterial = null;
+            var aggregateCandidates = new[] { new List<PreparedSkinnedMesh>(), new List<PreparedSkinnedMesh>() };
+            var shadowMaterials = new PristonMaterialRuntime[2];
             for (var index = 0; index < prepared.Batches.Length; index++)
             {
                 var item = prepared.Batches[index];
@@ -115,14 +119,14 @@ public sealed partial class PristonRenderer
                 materials[index] = material;
                 if (CanAggregateShadow(material))
                 {
-                    shadowMaterial ??= material;
-                    aggregateCandidates.Add(item.Mesh);
+                    var group = material.TwoSided ? 1 : 0;
+                    shadowMaterials[group] ??= material;
+                    aggregateCandidates[group].Add(item.Mesh);
                 }
             }
 
-            var hasShadowAggregate = aggregateCandidates.Count > 1;
             var batches = new List<ActorGpuBatch>(prepared.Batches.Length);
-            ActorGpuBatch shadowAggregate = null;
+            var shadowAggregates = new List<ActorGpuBatch>(2);
             try
             {
                 for (var index = 0; index < prepared.Batches.Length; index++)
@@ -138,30 +142,35 @@ public sealed partial class PristonRenderer
                         vertexCount,
                         indexCount,
                         bounds,
-                        ShadowCoveredByAggregate: hasShadowAggregate && CanAggregateShadow(material)));
+                        ShadowCoveredByAggregate: CanAggregateShadow(material) && aggregateCandidates[material.TwoSided ? 1 : 0].Count > 1));
                 }
 
-                if (hasShadowAggregate)
+                for (var group = 0; group < aggregateCandidates.Length; group++)
                 {
-                    var merged = MergeSkinnedMeshes(aggregateCandidates);
+                    if (aggregateCandidates[group].Count < 2)
+                    {
+                        continue;
+                    }
+
+                    var merged = MergeSkinnedMeshes(aggregateCandidates[group]);
                     var (vertexBuffer, indexBuffer, primitiveCount, vertexCount, indexCount, bounds) = UploadSkinnedMesh(merged);
-                    shadowAggregate = new ActorGpuBatch(
-                        shadowMaterial,
+                    shadowAggregates.Add(new ActorGpuBatch(
+                        shadowMaterials[group],
                         vertexBuffer,
                         indexBuffer,
                         primitiveCount,
                         vertexCount,
                         indexCount,
-                        bounds);
+                        bounds));
                 }
 
-                resource = new ActorGpuResource(actor, batches.ToArray(), shadowAggregate);
+                resource = new ActorGpuResource(actor, batches.ToArray(), shadowAggregates.ToArray());
                 _actorGpuResources.Add(actor, resource);
             }
             catch
             {
                 DisposeActorGpuBatches(batches);
-                DisposeActorGpuBatch(shadowAggregate);
+                DisposeActorGpuBatches(shadowAggregates);
                 throw;
             }
         }
@@ -188,7 +197,7 @@ public sealed partial class PristonRenderer
 
         _actorGpuResources.Remove(resource.Actor);
         DisposeActorGpuBatches(resource.Batches);
-        DisposeActorGpuBatch(resource.ShadowAggregate);
+        DisposeActorGpuBatches(resource.ShadowAggregates);
     }
 
     private static void DisposeActorGpuBatches(IEnumerable<ActorGpuBatch> batches)
@@ -198,12 +207,6 @@ public sealed partial class PristonRenderer
             batch.VertexBuffer.Dispose();
             batch.IndexBuffer.Dispose();
         }
-    }
-
-    private static void DisposeActorGpuBatch(ActorGpuBatch batch)
-    {
-        batch?.VertexBuffer.Dispose();
-        batch?.IndexBuffer.Dispose();
     }
 
     private PreparedActorGeometry PrepareActorGeometry(PristonActor actor)
@@ -261,11 +264,19 @@ public sealed partial class PristonRenderer
             }
 
             var mesh = PrepareSkinnedActorMesh(actor.Mesh, triangleRefs, cornerNormals, boneRemap);
+            // The faces come in the file's order; reordered for the vertex cache, every pass transforms fewer vertices.
+            if (PristonMaterialRuntimeFactory.DrawsOpaque(material))
+            {
+                PristonVertexCacheOrder.Optimize(mesh.Indices, mesh.Vertices.Length);
+            }
+
             batches.Add(new PreparedActorBatch(material, mesh));
         }
 
-        return new PreparedActorGeometry(boneMap, batches.ToArray());
+        var (boneBounds, boundBones) = PristonActorBounds.ForBones(batches.Select(static batch => batch.Mesh.Vertices), boneMap.Length);
+        return new PreparedActorGeometry(boneMap, batches.ToArray(), boneBounds, boundBones);
     }
+
 
     private static PreparedSkinnedMesh PrepareSkinnedAnimatedMesh(
         PristonModel model,
@@ -473,7 +484,9 @@ public sealed partial class PristonRenderer
         {
             var worldBounds = gltf
                 ? UpdateGltfPalettes(runtime, skeletonTransforms, world)
-                : TransformBoundsByPalette(runtime.BindBounds, palette.AsSpan(0, paletteSize));
+                : runtime.BoundBones is { Length: > 0 } bones
+                    ? PristonActorBounds.World(runtime.BoneBounds, bones, palette)
+                    : PristonSimd.TransformBounds(runtime.BindBounds, palette.AsSpan(0, paletteSize));
             ApplyWorldBounds(runtime.Batches, worldBounds);
             ApplyWorldBounds(runtime.ShadowBatches, worldBounds);
             runtime.WorldBounds = worldBounds;
@@ -488,6 +501,7 @@ public sealed partial class PristonRenderer
 
         runtime.MarkPaletteCurrent();
     }
+
 
     private static Matrix[] BuildBindPoseTransforms(PristonModel model) =>
         new PristonModelAnimator(model).Evaluate(0f);

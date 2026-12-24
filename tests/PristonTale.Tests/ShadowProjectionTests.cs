@@ -48,6 +48,22 @@ internal static class ShadowProjectionTests
         return Task.CompletedTask;
     }
 
+    // Refreshes at 60 Hz over the given frames of the given length on the render clock's whole milliseconds.
+    private static int CountRefreshes(float frameMilliseconds, int frames)
+    {
+        var scheduler = new FixedRateRefreshScheduler();
+        var refreshes = 0;
+        for (var frame = 0; frame < frames; frame++)
+        {
+            if (scheduler.ShouldRefresh((uint)(frame * frameMilliseconds), 60, enabled: true))
+            {
+                refreshes++;
+            }
+        }
+
+        return refreshes;
+    }
+
     private static Task RefreshRateAsync()
     {
         var scheduler = new FixedRateRefreshScheduler();
@@ -72,6 +88,15 @@ internal static class ShadowProjectionTests
         Assert.True(scheduler.ShouldRefresh(12, 60, enabled: true), "clock wrap prevented the scheduled refresh");
         scheduler.Invalidate();
         Assert.True(scheduler.ShouldRefresh(13, 60, enabled: true), "invalidated shadow content was not rebuilt immediately");
+
+        Assert.True(CountRefreshes(1000f / 60f, 600) == 600, "60 Hz at 60 FPS on a millisecond clock skipped frames");
+        var at74 = CountRefreshes(1000f / 74f, 740);
+        Assert.True(at74 is >= 599 and <= 601, $"60 Hz at 74 FPS refreshed {at74} times in ten seconds");
+
+        scheduler = new FixedRateRefreshScheduler();
+        Assert.True(scheduler.ShouldRefresh(0, 60, enabled: true), "first frame was not rendered");
+        Assert.True(scheduler.ShouldRefresh(500, 60, enabled: true), "a stall delayed the refresh");
+        Assert.True(!scheduler.ShouldRefresh(501, 60, enabled: true), "a stall burst its missed refreshes");
         return Task.CompletedTask;
     }
 }

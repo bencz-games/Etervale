@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <TargetFramework>net11.0-android37.0</TargetFramework>
+    <!-- .NET 11 Android uses CoreCLR; the shared net11.0 assemblies require that runtime. -->
+    <PublishAot>false</PublishAot>
     <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <OutputType>Exe</OutputType>
@@ -23,7 +25,8 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishTrimmed Condition="'$(EtervaleLocalServer)' == 'false'">true</PublishTrimmed>
     <PublishTrimmed Condition="'$(EtervaleLocalServer)' == 'true'">false</PublishTrimmed>
-    <RunAOTCompilation Condition="'$(EtervaleLocalServer)' == 'true'">false</RunAOTCompilation>
+    <PublishReadyToRun Condition="'$(EtervaleLocalServer)' == 'true'">false</PublishReadyToRun>
+    <PublishReadyToRunComposite Condition="'$(EtervaleLocalServer)' == 'true'">false</PublishReadyToRunComposite>
     <TrimMode Condition="'$(EtervaleLocalServer)' == 'false'">full</TrimMode>
     <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
     <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
@@ -52,6 +55,8 @@
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3.android" Version="2.1.13" ExcludeAssets="all" PrivateAssets="all" />
   </ItemGroup>
   <Target Name="RequireAndroidInputs" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(PublishAot)' == 'true'"
+           Text="Etervale Android requires the .NET 11 CoreCLR runtime, not experimental Android NativeAOT." />
     <Error Condition="'$(EtervaleLocalServer)' != 'true' And '$(EtervaleLocalServer)' != 'false'"
            Text="EtervaleLocalServer must be true or false." />
     <Error Condition="'$(Configuration)' == 'Release' And '$(EtervaleLocalServer)' == 'false'
@@ -62,9 +67,10 @@
                       And ('$(TrimMode)' != 'full' Or '$(JsonSerializerIsReflectionEnabledByDefault)' != 'false')"
            Text="Remote-only Android Release requires full trimming and generated JSON contracts." />
     <Error Condition="'$(Configuration)' == 'Release' And '$(EtervaleLocalServer)' == 'true'
-                      And ('$(PublishTrimmed)' != 'false' Or '$(RunAOTCompilation)' != 'false'
+                      And ('$(PublishTrimmed)' != 'false' Or '$(PublishReadyToRun)' != 'false'
+                      Or '$(PublishReadyToRunComposite)' != 'false'
                       Or '$(JsonSerializerIsReflectionEnabledByDefault)' != 'true')"
-           Text="Experimental local-server Release requires untrimmed managed code, no Mono AOT and reflection-based server JSON support." />
+           Text="Experimental local-server Release requires untrimmed managed code, no ReadyToRun and reflection-based server JSON support." />
     <Error Condition="!Exists('$(EtervaleRuntime)') Or !Exists('$(EtervaleJavaBridge)')"
            Text="Build the Android native runtime and Java bridge first (Android/tools/build-native.sh or .ps1)." />
     <Error Condition="'$(EtervaleContentRoot)' == '' Or !Exists('$(EtervaleContentRoot)/Fonts/UI.xnb')"

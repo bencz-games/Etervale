@@ -25,7 +25,7 @@ layouts live in [protocol.md](protocol.md).
 | `Hosting/ReportInterval.cs` | The period of the report lines (`Server:ReportSeconds`), read once by the world tick, the TCP server and the character saves. |
 | `Hosting/WorldDataLoadService.cs` | Hosted service: builds the English authoritative catalog into `WorldDataHolder` and, for every other supported language that has stored text (`HasCatalogTextsAsync`), a catalog in that language into `WorldDataLanguagesHolder`; a session in a language without text reads the English catalog. A session reading another catalog than the English one encodes its own entity descriptions instead of the frame's shared ones (`PresenceEncoder.SharesDescriptions`). Logs catalog counts. |
 | `Hosting/FieldTerrainLoadService.cs` | Hosted service: reads every field's stage `.smd` collision in parallel into `FieldTerrainCatalog`. |
-| `World/WorldTickService.cs` | `BackgroundService` calling `WorldServer.Tick(1/20 s, tick)` on its own thread, on the absolute timeline of `TickSchedule` (owed ticks run back to back, a stall past 5 ticks is skipped); logs tick percentiles, ticks caught up and skipped, the command and field phases, process CPU, allocation rate, collections, heap and working set. |
+| `World/WorldTickService.cs` | `BackgroundService` calling `WorldServer.Tick(1/20 s, tick)` on its own thread, on the absolute timeline of `TickSchedule` (owed ticks run back to back, a stall past 5 ticks is skipped), waiting on a high-resolution waitable timer on Windows (`TickWaiter`; WaitOne elsewhere); logs tick percentiles, ticks caught up and skipped, how late the ticks started, the command and field phases, process CPU, allocation rate, collections, heap and working set. |
 | `World/StarterGiftService.cs`, `World/SessionWork.cs` | `BackgroundService` reading `WorldServer.StarterGiftRequests` and running `StarterGiftAppService.GiveAsync`; `SessionWork` is the loop it shares with `QuestUpkeepService` (a few sessions at a time, a failure logged). |
 | `World/BellatraService.cs` | `BackgroundService` reading `WorldServer.BellatraPrizes` and paying each with `BellatraAppService.PayAsync`, one after another, and beside it storing each paid prize's points and income (`BellatraClanAppService.Records`, a refused storage logged) ([application.md](application.md#bellatra)). |
 | `World/QuestUpkeepService.cs` | `BackgroundService` reading `WorldServer.QuestUpkeepRequests` and running `QuestAppService.RunUpkeepAsync`, at most 8 players at a time ([quests.md](quests.md)). |
@@ -34,7 +34,8 @@ layouts live in [protocol.md](protocol.md).
 | [Net/ClientSession.cs](../Server/PristonTale.Server/Net/ClientSession.cs) | Per-connection state machine: packet dispatch to application services and replies. |
 | `Net/ClientSession.Chat.cs` | The session's `IChatLink`: chat lines, forced warps, close requests and kicks from game masters. |
 | `Net/GameServerControl.cs` | `IServerOperations` for game masters: user limit, blocked logins, the shutdown countdown and host stop. |
-| `Net/PresenceEncoder.cs` | Turns the receiver's `WorldSnapshot` into presence packets (presence entries, events, drops, owner state, the restart offer); the crowd cap, the movement budget and descriptions. |
+| `Net/PresenceEncoder.cs` | Turns the receiver's `WorldSnapshot` into presence packets (presence entries, events, drops, owner state, the restart offer); a change of the owner's life, mana or stamina alone goes out as `OwnerVitals`; the crowd cap, the movement budget and descriptions. |
+| `Net/InventorySync.cs` | The owner's inventory as the connection last received it (128 bits of the SHA-256 of each item's serialized entry and values): a new revision goes out as `InventoryDelta` with the changed items, or whole (`ItemDetails`, `Inventory` parts) the first time and when the change does not fit one frame. |
 | `Net/SharedPresenceWire.cs` | The entity descriptions of one presence frame, encoded once for every receiver into pooled buffers. |
 | `Net/VisibleSet.cs`, `Net/MotionCandidates.cs` | The receiver's visible crowd (nearest 100 players and up to 256 entities in all, plus essentials, keep band) and its most overdue position updates. |
 | `Net/WireMapping.cs`, `Net/NpcWireMapping.cs`, `Net/QuestWireMapping.cs` | Authoritative views to wire structs (presence entries, descriptions, events, NPC service state, quest messages). |
@@ -119,6 +120,9 @@ Hosted services are registered in the order of the startup table.
   directory that contains `PristonTale.sln`, else against the executable directory. It does not depend on the working
   directory. The directory is created if missing.
 - SQLite runs with WAL journaling and `synchronous=NORMAL`; `-wal` and `-shm` files sit next to the database.
+- SQLite repository calls run on threads of their own, never on the thread pool: four for the reads and one for the
+  writes ([persistence.md](persistence.md#providers)). A locked database holds those threads and queues the calls
+  behind them; the sessions, presence and tick go on, and the TCP report counts the calls waiting.
 - Environment form: `Database__Provider=Postgres`, `ConnectionStrings__Postgres="Host=...;Port=5433;..."`.
 - Start PostgreSQL with `docker compose up -d --wait`. `docker compose down` keeps the named volume; `down -v` deletes
   it.
@@ -300,8 +304,10 @@ Per snapshot, in order:
 (each tick's events after its own `PresenceClock`), each `EntityDescription` pushed ahead of the entity's spawn or
 revision change, `PresenceEntries` (one or more, carrying the tick's clock; `PresenceClock` only when the tick has events
 and no entries), `RemoveObjects`, `CombatEvents`, `SkillEvents`, `StatusEffects` (with the running
-statuses of entities the receiver starts seeing), `ItemEffects`, `GroundItems`/`GroundItemsRemoved`, `OwnerStatus` with `Inventory`
-parts and `Skills` when their revisions changed, `SkillCooldowns`, then `QuestJournal` and `QuestNotices` from the
+statuses of entities the receiver starts seeing), `ItemEffects`, `GroundItems`/`GroundItemsRemoved`, the owner when it changed
+(`OwnerItemStatus` and `OwnerStatus`, or `OwnerVitals` alone when only life, mana or stamina changed; then
+`InventoryDelta` or the `ItemDetails` and `Inventory` parts, `AgingProgress` and `Skills` when their revisions changed),
+`SkillCooldowns`, then `QuestJournal` and `QuestNotices` from the
 snapshot's quest update.
 Events go to a receiver when they name an entity it knows (or itself). When the field's tick has more events than
 twice the entities the receiver knows, the encoder collects them from the frame's `EventRoutes` (the tick's events
@@ -368,14 +374,15 @@ of the regression suite ([testing.md](testing.md#multiplayer-propagation)):
 | Send backlog | per connection | More than 576 KiB unsent closes the connection (`send backlog exceeded ...`). |
 
 `LoginResult` statuses: 1 bad credentials (unknown account, wrong or empty password), 2 account blocked, 3 already
-logged in on this connection, 4 busy (throttled, full or storage failure), 5 outdated client protocol.
+logged in on this connection, 4 busy (throttled, full, the password verification queue full or storage failure), 5
+outdated client protocol.
 
 ### Logging
 
 | Line | Period |
 | --- | --- |
-| `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
-| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s` | `Server:ReportSeconds` (checked every 5 s) |
+| `World tick: N players, p50, p99, max over N ticks (budget 50 ms), N caught up late, N skipped, started p50, p99 after due; commands p50, p99, at most N a tick; fields p50, p99; process N cores, N MiB/s allocated, GC gen0/1/2, heap, working set` | `Server:ReportSeconds` (30 s) |
+| `TCP: N connections, N in world, out KiB/s (KiB/s per connection), in KiB/s, N logins waiting for their password check, N SQLite calls waiting for a thread` | `Server:ReportSeconds` (checked every 5 s) |
 | `Refused connection from ...` | at most one per 5 s, with the count of suppressed lines |
 | `Closed ...: reason` | at most one per 1 s; normal reasons are never logged |
 | `Rejected <code> from ...: reason` | at most one per 5 s across all connections |

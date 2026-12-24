@@ -22,7 +22,7 @@ Everything the build needs is in the repository except SDL2 and FAudio, which ar
 | `build-windows.ps1` | Builds the runtime on Windows into `bin/win-x64/` (see Building). |
 | `build.sh` | Builds the runtime for this machine (Linux x64/arm64, macOS) into `bin/<rid>/`: fetches SDL2 and FAudio, applies `patches/`, builds them (again when their patches or configuration change), always relinks the runtime, and prints SDL2's audio backends. On Linux SDL2 has the ALSA, PulseAudio and PipeWire backends (loaded at run time); the build stops with the install command when their headers are missing. |
 | `patches/<name>/*.patch` | the fork's fixes to a fetched dependency, applied after the checkout, one issue document each: `sdl2/0001-alsa-default-info-null-name.patch` (`../issues/010`: the ALSA backend wrote the default device's name through FAudio's NULL pointer). |
-| `repro/` | The fork's verification programs, built with net10.0, nullable and warnings as errors (`repro/Directory.Build.props`). `StateCacheRepro`: a stress test of the state caches (change 6) and of render-target read-back (change 7) that checks every pixel against the blend equation, plus a banded target (change 8), 80 000 draws before one `Present` (change 9) and draws that change only a pixel-shader constant (change 11, `Content/PixelConstants.fx`); it runs on the fork (the framework of `../framework` and this runtime) or, with the property `EtervaleFork=false`, on the official MonoGame packages. `ComputeRepro`: the compute path of change 21 (`../issues/005`–`008`), one check per extension: a storage image written by a dispatch and sampled by a draw, a mip of a storage texture, RW structured and raw buffers, indirect dispatch, uploads and dispatches in frame order, an upload from another thread, dispatch constants across frames in flight, and the refusal of SM 6.5 ray queries; its effects (`Content/Compute.fx`, `Content/RayQuery.fx`) are built by the fork's processor (`../pipeline`). `TextureLoadRepro`: textures a pixel shader reads only with `Load` (`../issues/011`), at t0 with a `sampler_state` naming it, at t1 without, and a sampled control, each copied exactly. `DepthSurfaceRepro`: a depth surface (`../issues/016`) drawn by passes without colour and read back exactly with `Load` and `GatherRed`, kept into a later pass and cleared. `Directory.Packages.props` pins their MonoGame packages. None is part of the solution. |
+| `repro/` | The fork's verification programs, built with net11.0, nullable and warnings as errors (`repro/Directory.Build.props`). `StateCacheRepro`: a stress test of the state caches (change 6) and of render-target read-back (change 7) that checks every pixel against the blend equation, plus a banded target (change 8), 80 000 draws before one `Present` (change 9) and draws that change only a pixel-shader constant (change 11, `Content/PixelConstants.fx`); it runs on the fork (the framework of `../framework` and this runtime) or, with the property `EtervaleFork=false`, on the official MonoGame packages. `ComputeRepro`: the compute path of change 21 (`../issues/005`–`008`), one check per extension: a storage image written by a dispatch and sampled by a draw, a mip of a storage texture, RW structured and raw buffers, indirect dispatch, uploads and dispatches in frame order, an upload from another thread, dispatch constants across frames in flight, and the refusal of SM 6.5 ray queries; its effects (`Content/Compute.fx`, `Content/RayQuery.fx`) are built by the fork's processor (`../pipeline`). `TextureLoadRepro`: textures a pixel shader reads only with `Load` (`../issues/011`), at t0 with a `sampler_state` naming it, at t1 without, and a sampled control, each copied exactly. `DepthSurfaceRepro`: a depth surface (`../issues/016`) drawn by passes without colour and read back exactly with `Load` and `GatherRed`, kept into a later pass, cleared, and cleared by rectangles, with a colour target and 24-bit depth too (`../issues/028`). `IndirectDrawRepro`: indexed indirect draws (`../issues/031`) of commands uploaded from the CPU or written by a dispatch, at an offset, empty, counted by the GPU and above the maximum count, and uploads ordered with the draws, read back exactly. `TextureTableRepro`: the texture table (`../issues/032`) read by the pixel, vertex and compute stages, with table samplers, from indirect instances, by a program with only the table, and slots freed and reused after the frames in flight. `Directory.Packages.props` pins their MonoGame packages. None is part of the solution. |
 | `../upstream/*.md` | One note per change: the problem and the fix, as material for an issue the owner files himself. `05-effect-array-elements.md` is about MonoGame's C# (worked around in application code, not part of the patch). MonoGame accepts no contributions written with generative AI (its CONTRIBUTING.md), so these changes are not sent as pull requests. |
 | `../LICENSE-MonoGame.txt`, `CREDITS.md` | MonoGame's licence (MS-PL) and the credits of the vendored and fetched code. |
 
@@ -70,7 +70,8 @@ Everything the build needs is in the repository except SDL2 and FAudio, which ar
 9. **Uniform buffer full before `Present`.** Every draw appends its constants to the frame's 32 MB uniform buffer,
    which starts over only at `Present`. Rendering the scene several times before one `Present` (a colour-chart
    capture: 8 frames per display transform) ran past its end, and in release the constants were silently not written
-   (every measurement black). With less than 1 MB left, the commands so far are now submitted and the buffer starts over.
+   (every measurement black). With less than 1 MB left, the commands so far were submitted and the buffer started over;
+   change 36 moves the frame to another ring first.
 10. **Exact-match descriptor set cache.** The descriptor sets were cached by a 32-bit hash of the bound texture and
     sampler ids alone, like the state caches of change 6: a collision bound another draw's textures. Each set now keeps
     its full key, and the lookup compares it.
@@ -165,7 +166,55 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
 30. **Mono pan** (`common/mg_audio.cpp`, `../issues/019-mono-pan.md`, `upstream/20-mono-pan.md`): a mono voice's right
     channel was `-pan - 1` at or left of the centre (phase inverted, louder to the left); it is `pan + 1`.
 
+Interface version annotations in these sections refer to the
+respective pre-merge branches. The integrated native runtime
+and managed framework must be rebuilt together, and their
+interface compatibility must be verified.
 
+### bencz-games upstream changes
+31. **HalfSingle is one 16-bit float** (`ToVkFormat`, `../issues/021-half-single-format.md`,
+    `upstream/21-half-single-format.md`; interface version 8, since the game's clouds rely on it): it was `VK_FORMAT_R32G32B32A32_SFLOAT`, eight times the texel the framework
+    uploads; it is `VK_FORMAT_R16_SFLOAT`.
+32. **Creating a texture does not wait** (`MGVK_Texture_Create`, `../issues/022-texture-create-no-wait.md`,
+    `upstream/22-texture-create-no-wait.md`): its first layout transition goes into the recording frame's command
+    buffer, marking the texture as used by that frame, or is submitted with a fence retired later, instead of waiting
+    for the queue and the frames on it; an in-frame `SetData` marks the frame's use of the texture too.
+33. **Frames in flight apart from the images** (`framesInFlight`, `../issues/023-frames-in-flight.md`,
+    `upstream/23-frames-in-flight.md`): two frames in flight whatever the swapchain's image count (two images, measured
+    against three), and MAILBOX with vsync off where IMMEDIATE is missing.
+34. **Constant buffers copied again only after a change** (`MGVK_BindShaderResources`,
+    `../issues/024-constant-buffer-dirty.md`, `upstream/24-constant-buffer-dirty.md`): the source buffer's flag is
+    cleared once it is in the frame's ring, so an unchanged constant buffer no longer takes the descriptor and copy path
+    on every draw.
+35. **Device robustness** (`../issues/025-device-robustness.md`, `upstream/25-device-robustness.md`): 24-bit depth takes
+    the device's depth-stencil format (D32F S8 where D24 S8 is missing), an out-of-date acquisition recreates the
+    swapchain at the next `BeginFrame` (an off-screen back buffer meanwhile), mapped memory is coherent, the instance
+    asks for up to Vulkan 1.3, the depth clamp, fill mode and BC features are enabled where supported, and the back
+    buffer read waits on and signals its semaphores once.
+36. **Uniform rings** (`MGVK_EnsureUniformSpace`, `../issues/026-uniform-rings.md`, `upstream/26-uniform-rings.md`): a
+    frame whose constants outgrow its 32 MB ring goes on in another ring, kept for later frames (at most four per frame
+    in flight), instead of submitting its commands and waiting for them; the descriptor key holds the ring.
+37. **Device capabilities** (`MGG_GraphicsDevice_GetCaps`, `../issues/027-device-caps.md`, `upstream/27-device-caps.md`;
+    interface version 9): 16 vertex texture slots as for the other stages, and anisotropy, multisampling, DXT and depth
+    clamp from the device's limits and enabled features instead of fixed values.
+38. **Rectangle clear** (`MGG_GraphicsDevice_ClearRectangle`, `../issues/028-rectangle-clear.md`; interface version
+    10): clears a rectangle of the bound targets (`vkCmdClearAttachments`), so a tile of an atlas is cleared without
+    drawing over it.
+39. **Present timings** (`MGG_GraphicsDevice_GetPresentTimings`, `../issues/029-present-timings.md`; interface version
+    11): the last `Present`'s milliseconds in its submission, `vkQueuePresentKHR`, the next frame's fence wait and its
+    image acquisition.
+40. **Indirect draws** (`MGG_GraphicsDevice_DrawIndexedIndirect`, `MGG_GraphicsDevice_DrawIndexedIndirectCount`,
+    `MGG_GraphicsDevice_GetFeatures`, `MGG_GraphicsDevice_GetMaxDrawIndirectCount`, `../issues/031-indirect-draws.md`;
+    interface version 12): indexed draws of many commands read from a storage buffer, their count optionally read from
+    one too (`VK_KHR_draw_indirect_count`), with `multiDrawIndirect` and `drawIndirectFirstInstance` enabled where
+    supported.
+41. **Texture table** (`MGG_TextureTable_Add`, `MGG_TextureTable_Remove`, `MGG_TextureTable_SetSampler`,
+    `MGG_TextureTable_Capacity`, `../issues/032-texture-table.md`; interface version 13): with
+    `VK_EXT_descriptor_indexing`, one descriptor set of textures and samplers written after binding, bound as set 2 of
+    every program and compute shader that declares it; freed slots are reused after the frames in flight.
+
+
+### GabrielAsafe fork changes
 31. **Surface alpha and descriptor bindings** (`../issues/020-surface-alpha-descriptors.md`):
     swapchains select a supported composite alpha mode, preferring opaque; graphics programs
     without resource bindings skip the descriptor binding command.
@@ -219,8 +268,10 @@ Since the C# half was forked too (`../issues/001-framework-from-source.md`), eac
     ASTC LDR features, query the exact 2D sampled image usage, and map ASTC 4x4 linear and sRGB formats. The framework
     uses real texel extents at compressed image edges. Interface version 13.
 
-The runtime also prints the swapchain image count and present mode, an early submission when the uniform buffer is
-full, and a warning when two resources of one shader share a binding.
+The runtime also prints the swapchain image count and present mode,
+each uniform ring added past a frame's first, an early submission
+when a frame fills its four rings, and a warning when two resources
+of one shader share a binding.
 
 ## Building
 

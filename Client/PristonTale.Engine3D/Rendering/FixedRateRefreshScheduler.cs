@@ -1,7 +1,13 @@
 namespace PristonTale.Engine3D.Rendering;
 
+// Refreshes at most `rate` times a second of the render clock (milliseconds; a uint that wraps). A refresh may come up to
+// half an interval early, so frames on a millisecond clock at the rate itself (16 and 17 ms at 60) refresh every frame;
+// the schedule keeps its phase, so the long-run count stays at the rate, and a stall longer than an interval drops the
+// refreshes it missed instead of bursting.
 internal sealed class FixedRateRefreshScheduler
 {
+    private const ulong Interval = 1000;
+
     private uint _lastTimestamp;
     private ulong _elapsedMilliseconds;
     private ulong _nextRefreshUnits;
@@ -45,17 +51,21 @@ internal sealed class FixedRateRefreshScheduler
         if (!_hasRenderedContent)
         {
             _hasRenderedContent = true;
-            _nextRefreshUnits = currentUnits + 1000;
+            _nextRefreshUnits = currentUnits + Interval;
             return true;
         }
 
-        if (currentUnits < _nextRefreshUnits)
+        if (currentUnits + Interval / 2 < _nextRefreshUnits)
         {
             return false;
         }
 
-        var elapsedIntervals = (currentUnits - _nextRefreshUnits) / 1000 + 1;
-        _nextRefreshUnits += elapsedIntervals * 1000;
+        if (currentUnits >= _nextRefreshUnits + Interval)
+        {
+            _nextRefreshUnits = currentUnits;
+        }
+
+        _nextRefreshUnits += Interval;
         return true;
     }
 

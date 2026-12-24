@@ -81,7 +81,7 @@ renderer through `PresentationSettings.ApplyRendering` and apply at once.
 | `refreshRate` | int, `0` | 0-1000 | yes (fullscreen only) | 0 desktop frequency. The platform switches at the desktop frequency only; a nonzero value logs a warning. Display. |
 | `verticalSync` | bool, `false` | | yes | Applied without a display reset. |
 | `musicEnabled`, `soundEnabled` | bool, `true`, `true` | | yes (BGM, Audio) | Read by `PristonAudioLibrary.ApplySettings` every update; the login and character screens ignore them. |
-| `maxFps` | int, `0` | 0 or 15-1000 | yes: 0, 30, 60, 90, 120, 144, 165, 240, 360 | Foreground frame limit; 0 unlimited. Paced by `PresentationController.Pace` (sleeps in 1-4 ms steps). |
+| `maxFps` | int, `0` | 0 or 15-1000 | yes: 0, 30, 60, 90, 120, 144, 165, 240, 360 | Foreground frame limit; 0 unlimited. Paced by `PresentationController.Pace` (sleeps to 2 ms before the deadline, then spins: frames within microseconds of it). |
 | `backgroundMaxFps` | int, `30` | 0 or 15-1000 | yes (same list) | Limit while the window is inactive: `min(maxFps, backgroundMaxFps)`, or `backgroundMaxFps` when `maxFps` is 0; 0 means "use `maxFps`". |
 | `uiScale` | float, `1` | 0.75-1.5 | | Validated and stored only; the in-game HUD always uses the largest integer scale that fits. |
 | `classicTargetHealthBar` | bool, `false` | | yes (Target HP) | `false`: the target frame always shows the HP bar with level and life percentage. `true`: the bar, without numbers, appears only after you attack a monster at full life. Either way the frame shows a live 3D portrait of the target's head, its name and, for monsters, the race icon. |
@@ -118,8 +118,10 @@ a malformed existing profile file is preserved rather than overwritten.
 |---|---|---|---|---|
 | `quality` | `High` (default), `Low`, `Medium`, `Ultra`, `Custom` | defined enum | yes (Graphics quality) | Label of the preset the fields came from. The panel applies a preset with `WithQuality`; editing any preset field in the panel sets `Custom`. Loading a file never applies a preset. |
 | `antiAliasing` | `Taa` (default), `Off`, `Fxaa`, `Smaa`, `Msaa` | defined enum | yes | `Taa`: jittered projection, motion vectors (skinned actors from their previous pose), history resolve. `Msaa`: multisampled HDR scene, no depth pre-pass. `Fxaa`/`Smaa`: 1x filter on the 8-bit display image. |
-| `multiSampleCount` | int, `4` | 0, 2, 4, 8 | label only | Samples of the HDR scene with `antiAliasing` `Msaa` only; the renderer clamps to 2-4 (`PristonRenderer.ApplyQuality`) and the scene target selects a supported count or zero. Also a Display field: a change goes through confirmation. |
-| `autoExposure` | bool, `true` | | | GPU histogram and adaptation; `false` holds the light model's incident reading. |
+| `renderScale` | int percent, `100` | 50-100 | yes (Render scale: 50, 67, 75, 85, 100) | Temporal rendering scale When TAA is enabled and `renderScale` is below 100,
+temporal upscaling takes priority over `sceneScalePercent`.
+The two scales are not multiplied together.. Otherwise, full back-buffer rendering can use `sceneScalePercent`. Temporal upscaling reconstructs the output resolution before post-processing. Not part of the presets. |
+| `multiSampleCount` | int, `4` | 0, 2, 4, 8 | label only | Samples of the HDR scene with `antiAliasing` `Msaa` only; the renderer clamps to 2-4 (`PristonRenderer.ApplyQuality`) and the scene target selects a supported count or zero. Also a Display field: a change goes through confirmation. || `autoExposure` | bool, `true` | | | GPU histogram and adaptation; `false` holds the light model's incident reading. |
 | `exposureCompensation` | float stops, `0` | finite, -3 to 3 | | Added to the automatic or fixed exposure. |
 | `tonemapper` | `PbrNeutral` (default), `AgX`, `Aces` | defined enum | | Display transform of the final pass. |
 | `bloom` | `High` (default), `Low`, `Off` | defined enum | | Bloom pyramid mixed at 5 % (High) or 3 % (Low). |
@@ -131,7 +133,7 @@ a malformed existing profile file is preserved rather than overwritten.
 | `shadowMapSize` | int, `4096` | 1024, 2048, 4096, 8192 | yes (Sun shadow) | Size of the sun's cascade atlas (a 32-bit float depth surface). If allocation fails the renderer halves the size down to 1024. |
 | `shadowCascades` | int, `4` | 1-4 | | Stabilized cascades over 9000 units of view depth; from 2 cascades on the atlas is a 2x2 grid. |
 | `shadowFilter` | `Pcss` (default), `Pcf` | defined enum | | PCSS widens the penumbra with the blocker distance; the moon always uses PCF. |
-| `shadowUpdateRate` | int Hz, `60` | 0, 30, 60, 120 | yes (Shadow animation: 30, 60, 120, every frame) | Sun cascade refit and refresh rate; 0 every frame. Far cascades refresh less often; at night the rate is halved (at least 30 Hz). The two near cascades redraw every frame regardless, so characters cast from their current pose. |
+| `shadowUpdateRate` | int Hz, `60` | 0, 30, 60, 120 | yes (Shadow animation: 30, 60, 120, every frame) | Sun cascade refit and refresh rate; 0 every frame. A refresh may come half an interval early, so 60 Hz at 60 FPS refreshes every frame. Far cascades refresh less often; at night the rate is halved (at least 30 Hz). The two near cascades redraw every frame regardless, so characters cast from their current pose. |
 | `lampShadowCount` | int, `4` | 0, 2, 4 | | Stage lamps nearest the focus whose cube shadows actors and animated props cast, while the lamps are lit (sun below about 4 degrees). |
 | `lampShadowTileSize` | int, `512` | 256, 512, 1024 | | Cube-face size of each lamp shadow. |
 | `ambientOcclusion` | bool, `true` | | | Half-resolution GTAO from the depth pre-pass (not with MSAA). |
@@ -219,13 +221,20 @@ Reference GPU frame totals, measured with `--benchmark-render` at 1920x1080 on a
 the lamp-lit street at night, cascades refreshed at 60 Hz: Low about 2.6 ms (day) and 3.4 ms (night; FXAA would add
 about 0.7 ms), Medium about 3.6 ms and 4.8 ms, High about 5.7 ms and 5.7 ms; Ultra costs High plus the every-frame
 cascades and the reflections. At 60 frames per second or less every frame refreshes the cascades (about 1 ms more on
-High). Re-measure after renderer changes; see [testing.md](testing.md) for the benchmark arguments.
+High). These totals predate the benchmark's `GpuTotalMs`: they leave out the post chain (about 2.4 ms on High) and the
+physical sky and clouds, which the benchmark did not draw then. Re-measure after renderer changes; see
+[testing.md](testing.md) for the benchmark arguments.
 
 ## Debug keys (not saved)
 
 Anywhere, `F9` shows or hides the diagnostics at the top left, as the original's debug display
-(`GameClient.Diagnostics`: the frame rate and timing and the screen's status); the window title stays "Etervale". In the
-gameplay screen (`GameplayScreen.UpdateDebugKeys`): `Ctrl+F3` adds the render statistics to those diagnostics, `Ctrl+F5`
+(`GameClient.Diagnostics`: the frame rate and timing; the presentation's 95th percentile and, as their own 95th
+percentiles, its wait for the frame in flight (the GPU, or the display under vertical sync on NVIDIA), the next
+swapchain image's acquisition and `vkQueuePresentKHR` (`GraphicsDevice.PresentTimings`); the garbage collections of each
+generation and their pause since the last sample; and the screen's status); the window title stays "Etervale". In the gameplay screen
+(`GameplayScreen.UpdateDebugKeys`): `Ctrl+F3` adds the render statistics to those diagnostics, with the smoothed CPU
+milliseconds of the screen's steps (`GameplayFrameTimes`: scene update, presence, skills, HUD update, scene draw, HUD
+draw, target portrait), `Ctrl+F5`
 toggles the renderer's shadows, `Ctrl+F10` cycles `debugView`, `,` and `.` move the time of day by one hour, `P` pauses
 or resumes the day cycle. These change the live renderer only; the file keeps its values.
 

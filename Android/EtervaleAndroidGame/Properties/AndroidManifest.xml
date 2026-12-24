@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Compile against API 37 but retain the existing API 36 app behavior until device validation. -->
+  <uses-sdk android:targetSdkVersion="36" />
   <uses-permission android:name="android.permission.INTERNET" />
   <application android:label="Etervale" android:allowBackup="false" android:usesCleartextTraffic="false"
                android:extractNativeLibs="false">

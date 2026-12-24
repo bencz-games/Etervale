@@ -674,6 +674,8 @@ go on to the high tower.</value></data>
   <data name="Settings.AntiAliasing" xml:space="preserve"><value>Anti-aliasing: {0}</value></data>
   <data name="Settings.AntiAliasingMsaa" xml:space="preserve"><value>Anti-aliasing: MSAA {0}x</value></data>
   <data name="Settings.AntiAliasingOff" xml:space="preserve"><value>Anti-aliasing: off</value></data>
+  <data name="Settings.RenderScale" xml:space="preserve"><value>Render scale: {0}%</value></data>
+  <data name="Settings.RenderScaleNeedsTaa" xml:space="preserve"><value>Render scale: {0}% (renders at 100% without TAA)</value></data>
   <data name="Settings.BackgroundFps" xml:space="preserve"><value>Background FPS: {0}</value></data>
   <data name="Settings.BackgroundFpsForeground" xml:space="preserve"><value>Background FPS: foreground limit</value></data>
   <data name="Settings.Clouds" xml:space="preserve"><value>Clouds: {0}</value></data>

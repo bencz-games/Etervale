@@ -73,7 +73,7 @@ actual settings and TLS identity; see [root README](../README.md#run-migrate-imp
 ## 2. Android setup, package and installation
 
 Install Android command-line tools and JDK 21 first. `setup --target android --install` uses the SDK's own manager
-for SDK platform 36, NDK 27.2.12479018, build-tools 36.0.0, platform-tools, and the .NET Android workload. Pass
+for SDK platforms 36 and 37, NDK 27.2.12479018, build-tools 37.0.0, platform-tools, and the .NET 11 Android workload. Pass
 `--sdkmanager PATH` if the command-line tools are not in the SDK's `cmdline-tools/latest/bin` directory. The SDK
 manager handles license prompts. Use explicit SDK, NDK and JDK directories in all Android build commands.
 

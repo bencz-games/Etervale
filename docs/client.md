@@ -17,7 +17,7 @@ rendering internals, skill presentation and VFX data have their own documents (s
 
 | Path | Responsibility |
 |---|---|
-| [`Client/PristonTale/Program.cs`](../Client/PristonTale/Program.cs) | Entry: no arguments, `--settings PATH`, or `--validate-display REPORT.json` (runs `DisplayValidationProbe`) |
+| [`Client/PristonTale/Program.cs`](../Client/PristonTale/Program.cs) | Entry: no arguments, `--settings PATH`, or `--validate-display REPORT.json` (runs `DisplayValidationProbe`); the game runs with `GCLatencyMode.SustainedLowLatency` (concurrent GC), so full collections stay in the background while fields stream |
 | [`Client/PristonTale/Game1.cs`](../Client/PristonTale/Game1.cs) | MonoGame `Game`: device setup, variable timestep, asset root discovery, server address, Escape/exit, window-title stats, shutdown gating |
 | `Client/PristonTale/Display/` | `PresentationController` (settings at the frame boundary, display confirmation, pacing, save), `DisplayController` (window mode, size, VSync; primary monitor only), `DisplayValidationProbe` |
 | `Client/PristonTale/Content/Content.mgcb` | Content build: the shader library (see [shaders.md](shaders.md)) and `Fonts/UI.spritefont` |
@@ -129,7 +129,7 @@ waits up to 5 s for its reply, so the server stores the character before the con
 `Game1.Update` -> `GameClient.Update` (audio settings, display confirmation, `screen.Update`, pending screen swap).
 `Game1.Draw` -> `GameClient.Draw` -> `screen.Draw` and the confirmation overlay. `Game1.EndDraw` presents, then lets
 `PresentationController` capture the window size, apply changed settings (`UpdateBoundary`) and pace the frame
-(`Pace` sleeps toward the `maxFps` deadline; this is the frame limiter, after present).
+(`Pace` sleeps to 2 ms before the `maxFps` deadline and spins the rest; this is the frame limiter, after present).
 
 `GameplayScreen.Update` order: hand a fetched catalog to the HUD, build `HudWorldView`, `GameplayHud.Update` (sets
 `PointerCaptured`), copy HUD state into the scene (pointer capture, camera input enabled, mouse socket skills), debug
@@ -152,7 +152,7 @@ the back buffer), clear, `GameScene.Draw` (renderer, effects, `ComposeScene`), g
 | Server requests (login, characters, inventory, progression, NPC, services) | `Task` from `IGameBackend`/`IPlayChannel` | Poll `IsCompleted` each `Update`, or read a `volatile` result set by a continuation (`HudInventoryController`) |
 | Upstream sends (movement, attack, skill cast) | `SendUpstream` attaches a fault logger; the connection enqueues into its send buffer | Fire and forget |
 | Presence stream | `GameServerConnection` receive loop -> bounded channel -> `GameScene.ReadPresenceAsync` (`Task.Run`) -> `_presenceQueue` | `DrainPresence` reads at most 64 updates per frame; a failing update is logged and skipped, the rest still apply |
-| Field streaming | `FieldResourceStreamer.Request`: stage and model parse, collision build, `PrepareStageTexturesAsync` on `Task.Run` | `Update` publishes through `AddStageIncrementally`: up to 32 steps and a 2 ms soft budget per frame |
+| Field streaming | `FieldResourceStreamer.Request`: stage and model parse, collision build, `PrepareStageTexturesAsync` on `Task.Run` | `Update` publishes through `AddStageIncrementally`: up to 32 steps and a 2 ms soft budget per frame at 60 FPS, scaled with the frame rate (`FrameBudget`) |
 | Remote actors | Composer `PrepareAsync` (`PristonActorLoader.Load` + `PrepareActorResourcesAsync`); a player's look prepares each part (body, head, weapon, shield) once for every look that wears it (`PlayerActorComposer`) | `RemoteEntityManager.Update` publishes one completed preparation per frame |
 | Ground loot models | `GroundLootPresentation` preparation tasks | `GroundLootPresentation.Update` |
 | HUD images and item icons | `HudSprites`/`HudIconCache` decode on the thread pool | Upload within a byte budget per `Update` (`HudSprites`: 512 KiB). The icon cache keeps only the last requested set (at most 512), so `GameplayHud.RequestIcons` always names the pack, the open shop and the open warehouse together |
@@ -239,7 +239,10 @@ server).
 - Owner state: `OwnerStatus`, multi-part `Inventory` and `Skills` are combined into one `OwnerState` only when the
   status revisions match the received inventory and skills revisions. `OwnerItemDecoder` keeps the `ItemDetails` parts
   of a revision (attached to the items as `OwnedItemView.Details`) and the latest `OwnerItemStatus` (weight, critical,
-  block, range, regeneration, resistances), folded into each published owner state.
+  block, range, regeneration, resistances), folded into each published owner state. `OwnerVitals` replaces the life,
+  mana and stamina of the last `OwnerStatus` and republishes it. An `InventoryDelta` builds the
+  next revision from the one held: the items in its order, the changed ones from the delta (entries and details), the
+  others kept.
 - Also decoded: `RemoveObjects`, `CombatEvents`, ground items (`GroundItems`/`GroundItemsRemoved`), `FieldWarp`, `PresenceClock` (sets the
   server time stamped on later updates), skill events, status effects, cooldowns and cast results
   ([skills.md](skills.md)).
@@ -248,7 +251,9 @@ server).
 
 ### Presence on the game thread
 
-`GameScene.DrainPresence` applies updates in arrival order until the queue is empty or 4 ms of the frame are spent,
+`GameScene.DrainPresence` applies updates in arrival order until the queue is empty or 4 ms of the frame are spent (at
+60 FPS; `FrameBudget` scales the presence and streaming budgets with the smoothed frame interval, down to a quarter at
+240 FPS, so they take the same share of each second),
 never fewer than 8 a frame (`PresenceBudget`, `MinPresencePerFrame`), so a burst spreads over frames. Per update: record
 field id, replace `Owner`, `RemoteEntityManager.ApplyServer`, apply a warp, ground loot, effects, skills, raise
 `PresenceObserved` (the HUD target frame, combat history and chat lines; a `CloseRequested` update ends the game), then
@@ -1004,8 +1009,8 @@ budget; never read files in `Update`/`Draw` after `BeginRemotePresence`. Resolve
   (`GameplayHud.KeyboardCaptured`); a new key handler must check it too.
 - Quest texts load on the thread pool; `GameplayHud.IconsIdle` waits for them so captures show the text.
 - `IPlayChannel.SendSkillCommandAsync` has a default no-op implementation; test doubles inherit it silently.
-- `PresentationController.Pace`, called from `Game1.EndDraw`, sleeps on the game thread by design (frame limiter after
-  present); do not move frame work after it.
+- `PresentationController.Pace`, called from `Game1.EndDraw`, sleeps and spins on the game thread by design (frame
+  limiter after present); do not move frame work after it.
 
 ## Related
 

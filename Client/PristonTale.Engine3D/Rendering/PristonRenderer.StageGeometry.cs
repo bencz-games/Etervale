@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
@@ -10,6 +10,7 @@ using PristonTale.Engine3D.Rendering.Lighting;
 using PristonTale.Engine3D.Rendering.Post;
 using PristonTale.Contracts.Motion;
 using PristonTale.Contracts.Units;
+using PristonTale.Engine3D.Numerics;
 
 namespace PristonTale.Engine3D.Rendering;
 
@@ -22,7 +23,7 @@ public sealed partial class PristonRenderer
         RenderStageHandle handle,
         StaticShadowCollector shadowCollector)
     {
-        AddGroups(BuildStageGroups(stage), stage.Materials, assetDirectory, handle.Batches, shadowCollector);
+        AddGroups(BuildStageGroups(stage), stage.Materials, assetDirectory, handle, shadowCollector);
     }
 
     private static Dictionary<int, List<PristonCornerVertex>> BuildStageGroups(PristonStage stage)
@@ -67,7 +68,7 @@ public sealed partial class PristonRenderer
             WithBakedLight(PristonModelGeometry.BuildGroups(model, world, Color.White), model.Materials, bakedLight),
             model.Materials,
             assetDirectory,
-            handle.Batches,
+            handle,
             shadowCollector);
     }
 
@@ -149,6 +150,7 @@ public sealed partial class PristonRenderer
     {
         foreach (var step in AddAnimatedModelGroupsIncrementally(models, handle))
         {
+            step.Pending?.Wait();
         }
     }
 
@@ -202,6 +204,31 @@ public sealed partial class PristonRenderer
         var shadowMeshes = new List<PreparedSkinnedMesh>();
         var shadowModels = new List<AnimatedModelRuntime>();
         PristonMaterialRuntime shadowMaterial = null;
+        // Each model's meshes with their bones moved to its place in the shared palette: CPU copies, on the thread pool.
+        var offsetMeshes = Task.Run(() =>
+        {
+            var offsets = new PreparedSkinnedMesh[models.Count][];
+            var offset = 0;
+            for (var index = 0; index < models.Count; index++)
+            {
+                var batches = models[index].Prepared.Batches;
+                offsets[index] = new PreparedSkinnedMesh[batches.Length];
+                for (var batch = 0; batch < batches.Length; batch++)
+                {
+                    offsets[index][batch] = OffsetBoneIndices(batches[batch].Mesh, offset);
+                }
+
+                offset += models[index].Prepared.BoneCount;
+            }
+
+            return offsets;
+        });
+        foreach (var wait in WaitFor(offsetMeshes))
+        {
+            yield return wait;
+        }
+
+        var offsetMeshesByModel = CompletedResult(offsetMeshes);
         var paletteOffset = 0;
         for (var modelIndex = 0; modelIndex < models.Count; modelIndex++)
         {
@@ -216,11 +243,12 @@ public sealed partial class PristonRenderer
             group.Models.Add(runtime);
             handle.AnimatedModels.Add(runtime);
 
-            foreach (var sourceBatch in source.Prepared.Batches)
+            for (var batchIndex = 0; batchIndex < source.Prepared.Batches.Length; batchIndex++)
             {
+                var sourceBatch = source.Prepared.Batches[batchIndex];
                 runtime.IncludeBindBounds(sourceBatch.Mesh.Bounds);
                 var material = _materialFactory.Create(source.Directory, sourceBatch.Material);
-                var mesh = OffsetBoneIndices(sourceBatch.Mesh, paletteOffset);
+                var mesh = offsetMeshesByModel[modelIndex][batchIndex];
                 if (CanMergeAnimated(material))
                 {
                     var key = CreateAnimatedMergeKey(material);
@@ -244,6 +272,8 @@ public sealed partial class PristonRenderer
             }
 
             paletteOffset += source.Prepared.BoneCount;
+            // A step per model, so no step creates the materials of many.
+            yield return new StreamingWork(StreamingStep.MaterialSetup, 0);
         }
 
         foreach (var item in pending)
@@ -262,9 +292,14 @@ public sealed partial class PristonRenderer
                 }
             }
 
-            var mesh = item.Meshes.Count == 1
-                ? item.Meshes[0]
-                : MergeSkinnedMeshes(item.Meshes);
+            var mergedMesh = new StrongBox<PreparedSkinnedMesh>();
+            foreach (var wait in MergeOnPool(item.Meshes, mergedMesh))
+            {
+                yield return wait;
+            }
+
+            var mesh = mergedMesh.Value;
+
             var (vb, ib, primCount, vertCount, idxCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
                 [],
@@ -290,9 +325,14 @@ public sealed partial class PristonRenderer
 
         if (shadowMeshes.Count > 0)
         {
-            var mesh = shadowMeshes.Count == 1
-                ? shadowMeshes[0]
-                : MergeSkinnedMeshes(shadowMeshes);
+            var mergedMesh = new StrongBox<PreparedSkinnedMesh>();
+            foreach (var wait in MergeOnPool(shadowMeshes, mergedMesh))
+            {
+                yield return wait;
+            }
+
+            var mesh = mergedMesh.Value;
+
             var (vb, ib, primitiveCount, vertexCount, indexCount, bounds) = UploadSkinnedMesh(mesh);
             var batch = new RenderBatch(
                 [],
@@ -359,6 +399,24 @@ public sealed partial class PristonRenderer
             material.BlendState);
     }
 
+    // The meshes as one (merged.Value): the merge is CPU work, so it runs on the thread pool between frames.
+    private static IEnumerable<StreamingWork> MergeOnPool(List<PreparedSkinnedMesh> meshes, StrongBox<PreparedSkinnedMesh> merged)
+    {
+        if (meshes.Count == 1)
+        {
+            merged.Value = meshes[0];
+            yield break;
+        }
+
+        var merge = Task.Run(() => MergeSkinnedMeshes(meshes));
+        foreach (var wait in WaitFor(merge))
+        {
+            yield return wait;
+        }
+
+        merged.Value = CompletedResult(merge);
+    }
+
     private static PreparedSkinnedMesh MergeSkinnedMeshes(IReadOnlyList<PreparedSkinnedMesh> meshes)
     {
         var vertexCount = 0;
@@ -412,10 +470,10 @@ public sealed partial class PristonRenderer
             var palette = group.Palette.Matrices;
             for (var index = 0; index < runtime.PaletteCount; index++)
             {
-                palette[runtime.PaletteOffset + index] = transforms[index] * world;
+                palette[runtime.PaletteOffset + index] = PristonSimd.Multiply(transforms[index], world);
             }
 
-            var worldBounds = TransformBoundsByPalette(
+            var worldBounds = PristonSimd.TransformBounds(
                 runtime.BindBounds,
                 palette.AsSpan(runtime.PaletteOffset, runtime.PaletteCount));
             runtime.SetWorldBounds(worldBounds);
@@ -469,37 +527,14 @@ public sealed partial class PristonRenderer
         }
     }
 
-    // World-space AABB of a rigidly-skinned bind-pose box under a bone palette. For each affine bone,
-    // transform the centre once and obtain the exact transformed extents from abs(linearMatrix).
-    // This is equivalent to transforming all eight corners but removes seven point transforms per bone.
-    internal static BoundingBox TransformBoundsByPalette(BoundingBox bind, ReadOnlySpan<Matrix> palette)
-    {
-        var center = (bind.Min + bind.Max) * 0.5f;
-        var extent = (bind.Max - bind.Min) * 0.5f;
-        var min = new Vector3(float.MaxValue);
-        var max = new Vector3(float.MinValue);
-        for (var index = 0; index < palette.Length; index++)
-        {
-            var bone = palette[index];
-            var transformedCenter = Vector3.Transform(center, bone);
-            var transformedExtent = new Vector3(
-                extent.X * MathF.Abs(bone.M11) + extent.Y * MathF.Abs(bone.M21) + extent.Z * MathF.Abs(bone.M31),
-                extent.X * MathF.Abs(bone.M12) + extent.Y * MathF.Abs(bone.M22) + extent.Z * MathF.Abs(bone.M32),
-                extent.X * MathF.Abs(bone.M13) + extent.Y * MathF.Abs(bone.M23) + extent.Z * MathF.Abs(bone.M33));
-            min = Vector3.Min(min, transformedCenter - transformedExtent);
-            max = Vector3.Max(max, transformedCenter + transformedExtent);
-        }
-
-        return new BoundingBox(min, max);
-    }
-
     private void AddGroups(
         Dictionary<int, List<PristonCornerVertex>> groups,
         IReadOnlyList<PristonMaterial> materials,
         string assetDirectory,
-        List<RenderBatch> target,
+        RenderStageHandle handle,
         StaticShadowCollector shadowCollector)
     {
+        var target = handle.Batches;
         var merged = new Dictionary<StaticMergeKey, (PristonMaterialRuntime Material, List<PristonCornerVertex> Vertices)>();
         foreach (var (materialIndex, vertices) in groups)
         {
@@ -546,7 +581,7 @@ public sealed partial class PristonRenderer
             else
             {
                 var vertexArray = vertices.ToArray();
-                var mesh = runtimeMaterial.TextureFormState == 0 ? _meshBuilder.CreateStaticMesh(vertexArray) : null;
+                var mesh = runtimeMaterial.TextureFormState == 0 ? handle.Arena.Add(_meshBuilder.PrepareStaticMesh(vertexArray)) : null;
                 var dynamicVertices = mesh is null ? ToDynamicVertices(vertexArray) : [];
                 target.Add(new RenderBatch(
                     dynamicVertices,
@@ -560,7 +595,7 @@ public sealed partial class PristonRenderer
         foreach (var (_, entry) in merged)
         {
             var vertexArray = entry.Vertices.ToArray();
-            var mesh = _meshBuilder.CreateStaticMesh(vertexArray);
+            var mesh = handle.Arena.Add(_meshBuilder.PrepareStaticMesh(vertexArray));
             target.Add(new RenderBatch(
                 [],
                 [],

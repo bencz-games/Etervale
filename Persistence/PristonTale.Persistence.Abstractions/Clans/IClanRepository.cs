@@ -17,6 +17,7 @@ public readonly record struct ClanRankChange(long CharacterId, short Rank);
 // character's capture is older than the stored one, or a row moved under the request.
 public interface IClanRepository
 {
+    [DatabaseRead]
     Task<(IReadOnlyList<ClanRecord> Clans, IReadOnlyList<ClanMemberRecord> Members)> LoadAsync(CancellationToken ct = default);
 
     // The new clan's id, its chief's row and the paying character; 0 when the name is taken.
@@ -35,13 +36,16 @@ public interface IClanRepository
     Task<bool> DisbandAsync(long clanId, IReadOnlyList<long> members, long cooldownUntil, CancellationToken ct = default);
 
     // When the character may join a clan again (0 when it may now).
+    [DatabaseRead]
     Task<long> CooldownAsync(long characterId, CancellationToken ct = default);
 
+    [DatabaseRead]
     Task<bool> IsMemberAsync(long characterId, CancellationToken ct = default);
 
     // The clan's mark version once a new mark is kept.
     Task<bool> SetMarkVersionAsync(long clanId, int version, CancellationToken ct = default);
 
     // The clan name of each of the account's characters that is in one, by character id.
+    [DatabaseRead]
     Task<IReadOnlyDictionary<long, string>> ClanNamesAsync(long accountId, CancellationToken ct = default);
 }
